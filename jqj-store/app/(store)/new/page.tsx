@@ -50,16 +50,15 @@ export default function NewPage({
     experience?: string;
   };
 }) {
+  const experience = parseShopEdit(searchParams.experience);
   const ordered = getNewArrivals();
 
   return (
     <CollectionView
+      key={experience ?? "all"}
       title="New Arrivals"
       subtitle="Our latest releases, shaped by gemstone energy, cultural motifs, and contemporary design."
-      products={selectProposedShopEdit(
-        ordered,
-        parseShopEdit(searchParams.experience),
-      )}
+      products={selectProposedShopEdit(ordered, experience)}
       initialStone={searchParams.stone}
       initialTag={searchParams.tag}
       initialQuery={searchParams.q}

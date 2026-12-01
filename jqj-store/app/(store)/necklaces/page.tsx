@@ -50,16 +50,15 @@ export default function NecklacesPage({
     experience?: string;
   };
 }) {
+  const experience = parseShopEdit(searchParams.experience);
   const items = getProductsByCategory("necklaces");
 
   return (
     <CollectionView
+      key={experience ?? "all"}
       title="Necklaces"
       subtitle="Pendants and strands that blend gemstone symbolism, refined metalwork, and modern elegance."
-      products={selectProposedShopEdit(
-        items,
-        parseShopEdit(searchParams.experience),
-      )}
+      products={selectProposedShopEdit(items, experience)}
       editorialSections={[
         {
           title: "Gemstone necklaces with natural character",

@@ -104,6 +104,43 @@ test("direct experience URLs survive reload and browser history", async ({
   await expect(page).toHaveURL(/experience=women/);
 });
 
+test("Shop all expands the curated price range to the full catalog", async ({
+  page,
+}) => {
+  await page.goto("/shop?experience=men", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("6 items", { exact: true })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Shop experiences" })
+    .getByRole("link", { name: "Shop all", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/shop$/);
+  await expect(page.getByText("9 items", { exact: true })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search products" });
+  await search.fill("Blue Lace Agate");
+  await expect(
+    page.locator('a[href^="/products/blue-lace-agate-silver-pendant"]').first(),
+  ).toBeVisible();
+  await search.fill("Pearl");
+  await expect(
+    page.locator('a[href^="/products/pearl-silver-necklace-v"]').first(),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/shop\?experience=men$/);
+  await expect(page.getByText("6 items", { exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByText("9 items", { exact: true })).toBeVisible();
+
+  await page.goto("/shop?experience=women", {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page.getByText("6 items", { exact: true })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Shop experiences" })
+    .getByRole("link", { name: "Shop all", exact: true })
+    .click();
+  await expect(page.getByText("9 items", { exact: true })).toBeVisible();
+});
+
 test("journal browsing and search retain the selected experience", async ({
   page,
 }) => {

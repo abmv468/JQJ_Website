@@ -38,14 +38,13 @@ export default function ShopPage({
 }: {
   searchParams: ShopSearchParams;
 }) {
+  const experience = parseShopEdit(searchParams.experience);
   return (
     <CollectionView
+      key={experience ?? "all"}
       title="Shop All"
       subtitle="Explore our collection of natural stone jewellery."
-      products={selectProposedShopEdit(
-        products,
-        parseShopEdit(searchParams.experience),
-      )}
+      products={selectProposedShopEdit(products, experience)}
       initialStone={searchParams.stone}
       initialTag={searchParams.tag}
       initialQuery={searchParams.q}

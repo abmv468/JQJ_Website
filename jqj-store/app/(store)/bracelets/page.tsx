@@ -53,6 +53,7 @@ export default function BraceletsPage({
     experience?: string;
   };
 }) {
+  const experience = parseShopEdit(searchParams.experience);
   const items =
     searchParams.tag === "limited"
       ? getLimitedEditionProducts()
@@ -60,13 +61,11 @@ export default function BraceletsPage({
 
   return (
     <CollectionView
+      key={experience ?? "all"}
       title="Bracelets"
       limitedTitle="Limited Edition"
       subtitle="Museum-inspired bracelet designs with carefully selected natural stones and considered finishing."
-      products={selectProposedShopEdit(
-        items,
-        parseShopEdit(searchParams.experience),
-      )}
+      products={selectProposedShopEdit(items, experience)}
       editorialSections={[
         {
           title: "Natural stone bracelets for everyday wear",
