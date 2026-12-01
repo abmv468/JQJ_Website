@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/ExperienceLink";
 import { ChevronDown, Minus, Plus } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import type { Product } from "@/data/products";
@@ -222,24 +222,24 @@ export default function ProductDetail({
 
         {/* Info */}
         <div className="lg:pl-6">
-          <h1 className="scroll-clear font-heading text-xl uppercase tracking-wider2 text-white">
+          <h1 className="scroll-clear font-heading text-xl uppercase tracking-wider2 text-white women:text-[#203532]">
             {product.name}
           </h1>
           <div className="mt-3 flex items-center gap-4">
             <div className="flex items-baseline gap-2">
               {product.compareAtPrice && (
-                <span className="text-sm text-brand-muted line-through">
+                <span className="text-sm text-brand-muted line-through women:text-[#536760]">
                   {formatFromUsd(product.compareAtPrice)}
                 </span>
               )}
-              <span className="text-lg text-white">
+              <span className="text-lg text-white women:text-[#203532]">
                 {formatFromUsd(product.price)}
               </span>
             </div>
           </div>
 
           {product.compareAtPrice && (
-            <p className="mt-2 text-xs uppercase tracking-wider2 text-brand-gold">
+            <p className="mt-2 text-xs uppercase tracking-wider2 text-brand-gold women:text-[#34554a]">
               Sale — Save{" "}
               {formatFromUsd(product.compareAtPrice - product.price)}
             </p>
@@ -249,7 +249,7 @@ export default function ProductDetail({
             <div className="mt-8 space-y-3">
               <label
                 htmlFor="variant"
-                className="text-xs uppercase tracking-wider2 text-white/80"
+                className="text-xs uppercase tracking-wider2 text-white/80 women:text-[#203532]"
               >
                 Size / Material
               </label>
@@ -263,7 +263,7 @@ export default function ProductDetail({
                   <option
                     key={variant.sku}
                     value={variant.sku}
-                    className="bg-brand-surface"
+                    className="bg-brand-surface women:bg-white"
                     disabled={!variant.inStock}
                   >
                     {getVariantLabel(variant)}{" "}
@@ -277,13 +277,13 @@ export default function ProductDetail({
               <div className="mb-2 flex items-center justify-between">
                 <label
                   htmlFor="wrist"
-                  className="text-xs uppercase tracking-wider2 text-white/80"
+                  className="text-xs uppercase tracking-wider2 text-white/80 women:text-[#203532]"
                 >
                   Enter wrist size (cm/in)
                 </label>
                 <Link
                   href="/measure"
-                  className="text-xs text-brand-gold underline"
+                  className="text-xs text-brand-gold underline women:text-[#34554a]"
                 >
                   Measure &amp; Sizing
                 </Link>
@@ -299,9 +299,11 @@ export default function ProductDetail({
           )}
 
           {!inStock ? (
-            <p className="mt-4 text-sm text-red-400">Out of stock</p>
+            <p className="mt-4 text-sm text-red-400 women:text-red-800">
+              Out of stock
+            </p>
           ) : isLowStock ? (
-            <p className="mt-4 text-sm text-brand-gold">
+            <p className="mt-4 text-sm text-brand-gold women:text-[#34554a]">
               Low stock — only {effectiveStock} left
             </p>
           ) : null}
@@ -420,7 +422,10 @@ export default function ProductDetail({
           {/* Trust list */}
           <ul className="mt-8 space-y-3 border-t border-brand-border pt-6">
             {product.features.map((feature) => (
-              <li key={feature} className="text-xs text-brand-muted">
+              <li
+                key={feature}
+                className="text-xs text-brand-muted women:text-[#536760]"
+              >
                 {feature}
               </li>
             ))}
@@ -432,7 +437,7 @@ export default function ProductDetail({
               <div key={a.title} className="border-b border-brand-border">
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between py-4 text-xs uppercase tracking-wider2 text-white/90"
+                  className="flex w-full items-center justify-between py-4 text-xs uppercase tracking-wider2 text-white/90 women:text-[#203532]"
                   onClick={() =>
                     setOpenAccordion(openAccordion === a.title ? null : a.title)
                   }
@@ -445,7 +450,7 @@ export default function ProductDetail({
                   />
                 </button>
                 {openAccordion === a.title && (
-                  <p className="pb-4 text-sm leading-relaxed text-brand-muted">
+                  <p className="pb-4 text-sm leading-relaxed text-brand-muted women:text-[#536760]">
                     {a.content}
                   </p>
                 )}
@@ -458,7 +463,7 @@ export default function ProductDetail({
       {/* Related */}
       {related.length > 0 && (
         <section className="mt-20">
-          <h2 className="mb-8 font-heading text-lg uppercase tracking-wider2 text-white">
+          <h2 className="mb-8 font-heading text-lg uppercase tracking-wider2 text-white women:text-[#203532]">
             Related Items
           </h2>
           <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4">

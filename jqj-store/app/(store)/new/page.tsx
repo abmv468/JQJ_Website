@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import CollectionView from "@/components/product/CollectionView";
 import { getNewArrivals } from "@/data/products";
 import { pageTwitter } from "@/lib/page-social";
+import { selectProposedShopEdit } from "@/data/proposed-shop-edits";
+import { parseShopEdit } from "@/lib/shop-experience";
 
 const TITLE = "New Natural Stone Jewellery — Jewellery Quintessential";
 const DESCRIPTION =
@@ -10,10 +12,18 @@ const DESCRIPTION =
 export function generateMetadata({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }): Metadata {
   const isFiltered = Boolean(
-    searchParams.stone || searchParams.tag || searchParams.q,
+    searchParams.stone ||
+    searchParams.tag ||
+    searchParams.q ||
+    searchParams.experience,
   );
 
   return {
@@ -33,7 +43,12 @@ export function generateMetadata({
 export default function NewPage({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }) {
   const ordered = getNewArrivals();
 
@@ -41,7 +56,10 @@ export default function NewPage({
     <CollectionView
       title="New Arrivals"
       subtitle="Our latest releases, shaped by gemstone energy, cultural motifs, and contemporary design."
-      products={ordered}
+      products={selectProposedShopEdit(
+        ordered,
+        parseShopEdit(searchParams.experience),
+      )}
       initialStone={searchParams.stone}
       initialTag={searchParams.tag}
       initialQuery={searchParams.q}

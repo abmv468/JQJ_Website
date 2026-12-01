@@ -3,6 +3,7 @@ import Header from "./Header";
 import Footer from "./Footer";
 import CartDrawer from "./CartDrawer";
 import InteractiveBackground from "./InteractiveBackground";
+import ShopExperienceNav from "./ShopExperienceNav";
 
 export default function StoreShell({
   children,
@@ -23,6 +24,7 @@ export default function StoreShell({
       <div className="relative z-10 flex min-h-screen flex-col">
         <AnnouncementBar />
         <Header />
+        <ShopExperienceNav />
         <main id="main-content" className="relative flex-1 pb-12">
           {children}
         </main>

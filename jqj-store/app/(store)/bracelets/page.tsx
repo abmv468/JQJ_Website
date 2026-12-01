@@ -5,6 +5,8 @@ import {
   getProductsByCategory,
 } from "@/data/products";
 import { pageTwitter } from "@/lib/page-social";
+import { selectProposedShopEdit } from "@/data/proposed-shop-edits";
+import { parseShopEdit } from "@/lib/shop-experience";
 
 const TITLE = "Natural Stone Bracelets — Jewellery Quintessential";
 const DESCRIPTION =
@@ -13,10 +15,18 @@ const DESCRIPTION =
 export function generateMetadata({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }): Metadata {
   const isFiltered = Boolean(
-    searchParams.stone || searchParams.tag || searchParams.q,
+    searchParams.stone ||
+    searchParams.tag ||
+    searchParams.q ||
+    searchParams.experience,
   );
 
   return {
@@ -36,7 +46,12 @@ export function generateMetadata({
 export default function BraceletsPage({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }) {
   const items =
     searchParams.tag === "limited"
@@ -48,7 +63,10 @@ export default function BraceletsPage({
       title="Bracelets"
       limitedTitle="Limited Edition"
       subtitle="Museum-inspired bracelet designs with carefully selected natural stones and considered finishing."
-      products={items}
+      products={selectProposedShopEdit(
+        items,
+        parseShopEdit(searchParams.experience),
+      )}
       editorialSections={[
         {
           title: "Natural stone bracelets for everyday wear",

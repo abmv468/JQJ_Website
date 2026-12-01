@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Instrument_Sans, Manrope } from "next/font/google";
 import "./globals.css";
+import "./support.css";
 import { CurrencyProvider } from "@/context/CurrencyContext";
 import { absoluteUrl, jsonLd, siteUrl } from "@/lib/seo";
 

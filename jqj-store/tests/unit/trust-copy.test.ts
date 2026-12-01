@@ -13,7 +13,7 @@ const root = path.resolve(
 const WINDOW_SOURCES = [
   "components/home/Hero.tsx",
   "components/product/ProductDetail.tsx",
-  "app/(store)/returns/page.tsx",
+  "data/returns-policy.ts",
   "app/(store)/faqs/page.tsx",
   "app/(store)/shipping/page.tsx",
 ];
@@ -50,6 +50,13 @@ describe("trust copy", () => {
       const text = source(relative);
       expect(text, relative).toContain("RETURNS_DAYS");
       expect(text, relative).not.toMatch(/14 days/);
+    }
+    for (const relative of [
+      "app/(store)/returns/page.tsx",
+      "app/(store)/refund-policy/page.tsx",
+    ]) {
+      expect(source(relative)).toContain('from "@/data/returns-policy"');
+      expect(source(relative)).toContain("sections={returnPolicySections}");
     }
   });
 
@@ -130,7 +137,7 @@ describe("trust copy", () => {
 
   it("says the customer pays return shipping where returns are described", () => {
     for (const relative of [
-      "app/(store)/returns/page.tsx",
+      "data/returns-policy.ts",
       "app/(store)/shipping/page.tsx",
       "app/(store)/faqs/page.tsx",
       "components/product/ProductDetail.tsx",

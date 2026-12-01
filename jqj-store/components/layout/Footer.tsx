@@ -1,26 +1,23 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/ExperienceLink";
 import { FormEvent, useState } from "react";
+import { helpLinks, policyLinks } from "@/data/support-navigation";
 
 const columns = [
   {
-    title: "Support",
-    links: [
-      { label: "Contact Us", href: "/contact" },
-      { label: "FAQs", href: "/faqs" },
-      { label: "Shipping", href: "/shipping" },
-      { label: "How to Measure Your Wrist", href: "/measure" },
-      { label: "Returns, Resizes & Exchanges", href: "/returns" },
-      { label: "Repair", href: "/repair" },
-      { label: "How to Care for Your Jewellery", href: "/care" },
-    ],
+    title: "Need Help?",
+    links: helpLinks,
+  },
+  {
+    title: "Policy",
+    links: [{ label: "All Policies", href: "/policies" }, ...policyLinks],
   },
   {
     title: "Quick Links",
     links: [
       { label: "Loyalty Program", href: "/loyalty" },
-      { label: "Shop All", href: "/new" },
+      { label: "Shop All", href: "/shop" },
       { label: "Bracelets", href: "/bracelets" },
       { label: "Necklaces", href: "/necklaces" },
     ],
@@ -29,8 +26,7 @@ const columns = [
     title: "Jewellery Quintessential",
     links: [
       { label: "Our Story", href: "/story" },
-      { label: "Privacy Policy", href: "/privacy" },
-      { label: "Terms & Conditions", href: "/terms" },
+      { label: "How to Care for Your Jewellery", href: "/care" },
     ],
   },
 ];
@@ -79,7 +75,7 @@ export default function Footer() {
 
   return (
     <footer className="mt-16 border-t border-white/8 bg-black">
-      <div className="container-site grid grid-cols-2 gap-10 py-16 md:grid-cols-4">
+      <div className="container-site grid grid-cols-2 gap-8 py-16 lg:grid-cols-5">
         {columns.map((col) => (
           <div key={col.title}>
             <h4
@@ -93,6 +89,7 @@ export default function Footer() {
                 <li key={link.label}>
                   <Link
                     href={link.href}
+                    preserveExperience={link.href !== "/shop"}
                     className="text-sm text-white/56 transition-colors hover:text-white"
                   >
                     {link.label}
@@ -103,7 +100,7 @@ export default function Footer() {
           </div>
         ))}
 
-        <div className="col-span-2 md:col-span-1">
+        <div className="col-span-2 lg:col-span-1">
           <h4
             className="mb-5 font-heading text-[11px] uppercase text-white/88"
             style={{ letterSpacing: "0.2em" }}

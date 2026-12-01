@@ -1,4 +1,5 @@
-import PolicyPage from "@/components/trust/PolicyPage";
+import SupportLayout from "@/components/trust/SupportLayout";
+import FaqBrowser from "@/components/trust/FaqBrowser";
 import type { Metadata } from "next";
 import { pageSocial } from "@/lib/page-social";
 import { RETURNS_DAYS } from "@/lib/policy";
@@ -119,24 +120,12 @@ export default function FaqsPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLd(faqSchema) }}
       />
-      <PolicyPage
+      <SupportLayout
         title="Frequently Asked Questions"
         intro="Find quick answers about ordering, shipping, returns, and product care."
-        effectiveDate="January 1, 2026"
-        contactDetails={[
-          {
-            label: "Need Help",
-            value: "support@jqdgroup.com",
-            href: "mailto:support@jqdgroup.com",
-          },
-        ]}
-        sections={faqSections.map((section) => ({
-          title: section.title,
-          bullets: section.questions.map(
-            (item) => `${item.question} - ${item.answer}`,
-          ),
-        }))}
-      />
+      >
+        <FaqBrowser sections={faqSections} />
+      </SupportLayout>
     </>
   );
 }
