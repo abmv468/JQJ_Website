@@ -126,6 +126,7 @@ export default function ProductCatalog({
   onProducts,
   onToast,
   onDenied,
+  onDirtyChange,
 }: {
   products: AdminCatalogProduct[];
   categories: AdminCategory[];
@@ -138,11 +139,13 @@ export default function ProductCatalog({
   ) => void;
   onToast: (tone: "ok" | "err", message: string) => void;
   onDenied: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState<CatalogStatus | "all">("all");
   const [draft, setDraft] = useState<ProductDraft | null>(null);
+  const [baseline, setBaseline] = useState<AdminCatalogProduct | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -208,10 +211,20 @@ export default function ProductCatalog({
   const contentRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    onDirtyChange?.(draft !== null);
+  }, [draft, onDirtyChange]);
+
   function openDraft(next: ProductDraft | null) {
     if (uploading || saving) return;
     draftToken.current += 1;
     setFormError(null);
+    if (next?.id) {
+      const source = products.find((product) => product.id === next.id);
+      setBaseline(source ? structuredClone(source) : null);
+    } else {
+      setBaseline(null);
+    }
     setDraft(next);
   }
 
@@ -304,9 +317,7 @@ export default function ProductCatalog({
       return;
     }
     const stock = Math.max(0, Number(draft.stock_count || 0));
-    const original = draft.id
-      ? products.find((product) => product.id === draft.id)
-      : undefined;
+    const original = baseline;
     const variants = draft.variants
       .map((variant) => ({
         id: variant.persisted ? variant.key : undefined,
@@ -333,9 +344,14 @@ export default function ProductCatalog({
         price,
         category_id: draft.category_id || null,
         images: draft.images,
-        status: draft.status,
-        tags: tagsForStatus(draft.tags, draft.status),
       };
+      if (!original || draft.status !== catalogStatus(original)) {
+        payload.status = draft.status;
+        payload.tags = tagsForStatus(
+          original?.tags ?? draft.tags,
+          draft.status,
+        );
+      }
       if (!original || draft.sku !== (original.sku ?? "")) {
         payload.sku = draft.sku;
       }

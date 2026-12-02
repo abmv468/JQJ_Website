@@ -33,10 +33,12 @@ export default function HeroManager({
   getHeaders,
   onToast,
   onDenied,
+  onDirtyChange,
 }: {
   getHeaders: HeadersFn;
   onToast: (tone: "ok" | "err", message: string) => void;
   onDenied: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [hero, setHero] = useState<HeroContent | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +51,10 @@ export default function HeroManager({
   const [dragOver, setDragOver] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onDirtyChange?.(editing);
+  }, [editing, onDirtyChange]);
 
   useEffect(() => {
     let cancelled = false;

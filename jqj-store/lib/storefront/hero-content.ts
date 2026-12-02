@@ -10,7 +10,7 @@ export type HeroContent = {
 export const DEFAULT_HERO: HeroContent = {
   imageUrl: "/products/hero-image.jpg",
   headline: "Natural Stones. Cultured Design.",
-  ctaHref: "/new",
+  ctaHref: "/women",
   updatedAt: null,
 };
 

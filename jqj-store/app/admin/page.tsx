@@ -162,6 +162,11 @@ export default function AdminPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("dashboard");
+  const [moduleDirty, setModuleDirty] = useState({
+    hero: false,
+    products: false,
+  });
+  const [pendingTab, setPendingTab] = useState<Tab | null>(null);
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -498,7 +503,16 @@ export default function AdminPage() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setTab(item.key)}
+                onClick={() => {
+                  const dirty =
+                    (tab === "hero" && moduleDirty.hero) ||
+                    (tab === "products" && moduleDirty.products);
+                  if (dirty && item.key !== tab) {
+                    setPendingTab(item.key);
+                    return;
+                  }
+                  setTab(item.key);
+                }}
                 className={`nav-btn${tab === item.key ? " is-active" : ""}`}
                 aria-current={tab === item.key ? "page" : undefined}
               >
@@ -572,6 +586,13 @@ export default function AdminPage() {
                 getHeaders={getAdminAuthHeaders}
                 onToast={notify}
                 onDenied={denyAccess}
+                onDirtyChange={(dirty) =>
+                  setModuleDirty((current) =>
+                    current.hero === dirty
+                      ? current
+                      : { ...current, hero: dirty },
+                  )
+                }
               />
             )}
 
@@ -584,6 +605,13 @@ export default function AdminPage() {
                 onProducts={setProducts}
                 onToast={notify}
                 onDenied={denyAccess}
+                onDirtyChange={(dirty) =>
+                  setModuleDirty((current) =>
+                    current.products === dirty
+                      ? current
+                      : { ...current, products: dirty },
+                  )
+                }
               />
             )}
 
@@ -794,6 +822,41 @@ export default function AdminPage() {
           </p>
         ) : null}
       </div>
+
+      {pendingTab ? (
+        <div className="modal-backdrop">
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-module-title"
+          >
+            <h2 id="leave-module-title" className="section-label">
+              Unsaved changes
+            </h2>
+            <p>Leave this module without saving?</p>
+            <div className="actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  setTab(pendingTab);
+                  setPendingTab(null);
+                }}
+              >
+                Leave
+              </button>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => setPendingTab(null)}
+              >
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <footer className="admin-footer">{LEGAL_ENTITY}</footer>
     </div>

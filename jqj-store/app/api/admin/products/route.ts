@@ -435,6 +435,13 @@ export async function PUT(req: Request) {
           if (!variant.id) continue;
           await supabase
             .from("product_variants")
+            .update({ sku: `restore-${variant.id}` })
+            .eq("id", variant.id);
+        }
+        for (const variant of snapshot.product_variants ?? []) {
+          if (!variant.id) continue;
+          await supabase
+            .from("product_variants")
             .update({
               size: variant.size,
               material: variant.material,
