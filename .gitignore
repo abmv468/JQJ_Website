@@ -23,3 +23,8 @@ Thumbs.db
 # Logs
 npm-debug.log*
 *.log
+
+# Preview-only admin publishes. These files are written by the local
+# dashboard and must not become production catalog or hero content.
+jqj-store/data/storefront-hero.json
+jqj-store/public/uploads/

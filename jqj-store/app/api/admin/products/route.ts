@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { readCatalogWrite, slugifyProductTitle } from "@/lib/admin/catalog";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { isHiddenPaymentTestListing } from "@/lib/inventory";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
+
+const productSelect =
+  "id, name, slug, description, sku, price, category_id, images, tags, in_stock, stock_count, low_stock_threshold, created_at, categories(name, slug), product_variants(id, size, material, sku, stock_count)";
 
 interface VariantPayload {
   id?: string;
@@ -12,6 +17,32 @@ interface VariantPayload {
   material?: string | null;
   sku: string;
   stock_count: number;
+}
+
+function hiddenProductResponse() {
+  return NextResponse.json(
+    { error: "Product not found" },
+    { status: 404, headers: noStore },
+  );
+}
+
+async function uniqueSlug(
+  supabase: ReturnType<typeof createAdminClient>,
+  base: string,
+) {
+  const baseSlug = base || "product";
+  for (let attempt = 1; attempt < 50; attempt += 1) {
+    const candidate = attempt === 1 ? baseSlug : `${baseSlug}-${attempt}`;
+    if (isHiddenPaymentTestListing(candidate)) continue;
+    const { data, error } = await supabase
+      .from("products")
+      .select("id")
+      .eq("slug", candidate)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return candidate;
+  }
+  throw new Error("Could not choose a unique product slug");
 }
 
 function deriveStockFromVariants(variants?: VariantPayload[]) {
@@ -34,10 +65,13 @@ export async function GET(req: Request) {
     const supabase = createAdminClient();
     const { data, error } = await supabase
       .from("products")
-      .select("*, categories(name, slug), product_variants(*)")
+      .select(productSelect)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    return NextResponse.json({ products: data }, { headers: noStore });
+    const products = (data ?? []).filter(
+      (product) => !isHiddenPaymentTestListing(product.slug),
+    );
+    return NextResponse.json({ products }, { headers: noStore });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load products" },
@@ -51,17 +85,60 @@ export async function POST(req: Request) {
     const authError = await requireAdmin(req);
     if (authError) return authError;
 
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
     const variants = Array.isArray(body.variants)
       ? (body.variants as VariantPayload[])
       : [];
+    const catalog = readCatalogWrite(body);
+    if (!catalog.ok) {
+      return NextResponse.json(
+        { error: catalog.error },
+        { status: 400, headers: noStore },
+      );
+    }
+    if (!catalog.value.name) {
+      return NextResponse.json(
+        { error: "Enter a product title." },
+        { status: 400, headers: noStore },
+      );
+    }
+    if (catalog.value.price === undefined) {
+      return NextResponse.json(
+        { error: "Enter a valid price." },
+        { status: 400, headers: noStore },
+      );
+    }
+    const requestedSlug = slugifyProductTitle(
+      catalog.value.slug || catalog.value.name,
+    );
+    if (isHiddenPaymentTestListing(requestedSlug)) {
+      return hiddenProductResponse();
+    }
+
     const supabase = createAdminClient();
+    const slug = await uniqueSlug(supabase, requestedSlug);
     const stockFromVariants = deriveStockFromVariants(variants);
+    const stockCount = Math.max(0, Number(body.stock_count ?? 0));
     const payload = {
-      ...body,
-      ...(stockFromVariants ?? {}),
+      name: catalog.value.name,
+      slug,
+      description: catalog.value.description ?? null,
+      sku:
+        typeof body.sku === "string" && body.sku.trim()
+          ? body.sku.trim()
+          : null,
+      price: catalog.value.price,
+      category_id: catalog.value.category_id ?? null,
+      images: catalog.value.images ?? [],
+      tags: catalog.value.tags ?? [],
+      stock_count: stockFromVariants?.stock_count ?? stockCount,
+      low_stock_threshold: Math.max(0, Number(body.low_stock_threshold ?? 5)),
+      in_stock:
+        body.in_stock === false
+          ? false
+          : (stockFromVariants?.in_stock ??
+            (Boolean(body.in_stock) && stockCount > 0)),
     };
-    delete payload.variants;
 
     const { data, error } = await supabase
       .from("products")
@@ -89,7 +166,7 @@ export async function POST(req: Request) {
 
     const { data: fullProduct, error: loadError } = await supabase
       .from("products")
-      .select("*, categories(name, slug), product_variants(*)")
+      .select(productSelect)
       .eq("id", data.id)
       .single();
     if (loadError) throw loadError;
@@ -110,16 +187,32 @@ export async function PUT(req: Request) {
     const authError = await requireAdmin(req);
     if (authError) return authError;
 
-    const { id, variants, ...updates } = await req.json();
+    const { id, variants, ...updates } = (await req.json()) as Record<
+      string,
+      unknown
+    > & { id?: string; variants?: VariantPayload[] };
     if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
     const supabase = createAdminClient();
+    const catalog = readCatalogWrite(updates);
+    if (!catalog.ok) {
+      return NextResponse.json(
+        { error: catalog.error },
+        { status: 400, headers: noStore },
+      );
+    }
+    if (catalog.value.slug && isHiddenPaymentTestListing(catalog.value.slug)) {
+      return hiddenProductResponse();
+    }
 
     const parsedVariants = Array.isArray(variants)
       ? (variants as VariantPayload[])
       : undefined;
     const stockFromVariants = deriveStockFromVariants(parsedVariants);
     const inventoryUpdates = {
-      sku: updates.sku ?? null,
+      sku:
+        typeof updates.sku === "string"
+          ? updates.sku || null
+          : (updates.sku ?? null),
       stock_count: Math.max(0, Number(updates.stock_count ?? 0)),
       low_stock_threshold: Math.max(
         0,
@@ -131,18 +224,27 @@ export async function PUT(req: Request) {
     const { data: snapshot, error: snapshotError } = await supabase
       .from("products")
       .select(
-        "sku, stock_count, low_stock_threshold, in_stock, product_variants(size, material, sku, stock_count)",
+        "slug, name, description, price, category_id, images, tags, sku, stock_count, low_stock_threshold, in_stock, product_variants(size, material, sku, stock_count)",
       )
       .eq("id", id)
       .single();
     if (snapshotError) throw snapshotError;
+    if (isHiddenPaymentTestListing(snapshot.slug))
+      return hiddenProductResponse();
 
     try {
       const { error } = await supabase
         .from("products")
         .update({
           ...inventoryUpdates,
-          ...(stockFromVariants ?? {}),
+          ...catalog.value,
+          ...(stockFromVariants
+            ? { stock_count: stockFromVariants.stock_count }
+            : {}),
+          in_stock:
+            updates.in_stock === false
+              ? false
+              : (stockFromVariants?.in_stock ?? Boolean(updates.in_stock)),
         })
         .eq("id", id);
       if (error) throw error;
@@ -172,6 +274,13 @@ export async function PUT(req: Request) {
       await supabase
         .from("products")
         .update({
+          slug: snapshot.slug,
+          name: snapshot.name,
+          description: snapshot.description,
+          price: snapshot.price,
+          category_id: snapshot.category_id,
+          images: snapshot.images,
+          tags: snapshot.tags,
           sku: snapshot.sku,
           stock_count: snapshot.stock_count,
           low_stock_threshold: snapshot.low_stock_threshold,
@@ -199,10 +308,11 @@ export async function PUT(req: Request) {
 
     const { data, error: loadError } = await supabase
       .from("products")
-      .select("*, categories(name, slug), product_variants(*)")
+      .select(productSelect)
       .eq("id", id)
       .single();
     if (loadError) throw loadError;
+    if (isHiddenPaymentTestListing(data.slug)) return hiddenProductResponse();
     return NextResponse.json({ product: data }, { headers: noStore });
   } catch (err) {
     return NextResponse.json(
@@ -223,6 +333,15 @@ export async function DELETE(req: Request) {
     const id = searchParams.get("id");
     if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
     const supabase = createAdminClient();
+    const { data: existing, error: existingError } = await supabase
+      .from("products")
+      .select("id, slug")
+      .eq("id", id)
+      .maybeSingle();
+    if (existingError) throw existingError;
+    if (!existing || isHiddenPaymentTestListing(existing.slug)) {
+      return hiddenProductResponse();
+    }
     const { error } = await supabase.from("products").delete().eq("id", id);
     if (error) throw error;
     return NextResponse.json({ success: true }, { headers: noStore });

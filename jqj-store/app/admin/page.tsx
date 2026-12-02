@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
+import HeroManager from "@/components/admin/HeroManager";
+import ProductCatalog from "@/components/admin/ProductCatalog";
+import {
+  countLowStockAlerts,
+  countPendingOrders,
+  isLowStockAlert,
+  visibleAdminProducts,
+  type AdminCatalogProduct,
+  type AdminCategory,
+} from "@/lib/admin/catalog";
 import { loadAdminSettingsFacts } from "./settings-action";
 import type { AdminSettingsFacts } from "@/lib/admin/settings-facts";
 import {
@@ -36,41 +47,10 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { formatPrice } from "@/lib/utils";
 
-type Tab = "dashboard" | "products" | "orders" | "customers" | "settings";
+type Tab =
+  "dashboard" | "hero" | "products" | "orders" | "customers" | "settings";
 
-interface VariantDraft {
-  key: string;
-  size: string;
-  material: string;
-  sku: string;
-  stock_count: string;
-}
-
-let variantSeq = 0;
-
-function nextVariantKey() {
-  variantSeq += 1;
-  return `variant-${variantSeq}`;
-}
-
-interface AdminProduct {
-  id: string;
-  name: string;
-  slug: string;
-  price: number;
-  sku: string | null;
-  low_stock_threshold: number;
-  stock_count: number;
-  in_stock: boolean;
-  product_variants?: Array<{
-    id: string;
-    size: string | null;
-    material: string | null;
-    sku: string;
-    stock_count: number;
-  }>;
-  categories?: { name: string } | null;
-}
+type AdminProduct = AdminCatalogProduct;
 
 interface AdminOrder {
   id: string;
@@ -126,6 +106,7 @@ type RefundDraft = {
 
 const navItems: { key: Tab; label: string }[] = [
   { key: "dashboard", label: "Dashboard" },
+  { key: "hero", label: "Hero" },
   { key: "products", label: "Products" },
   { key: "orders", label: "Orders" },
   { key: "customers", label: "Customers" },
@@ -134,6 +115,7 @@ const navItems: { key: Tab; label: string }[] = [
 
 const tabTitle: Record<Tab, string> = {
   dashboard: "Dashboard",
+  hero: "Hero",
   products: "Products",
   orders: "Orders",
   customers: "Customers",
@@ -175,22 +157,21 @@ function orderFigures(order: AdminOrder) {
 }
 
 export default function AdminPage() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(false);
-  const [editingProductId, setEditingProductId] = useState<string | null>(null);
-  const [stockForm, setStockForm] = useState({
-    sku: "",
-    stock_count: "0",
-    low_stock_threshold: "5",
-    in_stock: true,
-    variants: [] as VariantDraft[],
-  });
-  const [productError, setProductError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    id: number;
+    tone: "ok" | "err";
+    message: string;
+  } | null>(null);
   const [refundDrafts, setRefundDrafts] = useState<Record<string, RefundDraft>>(
     {},
   );
@@ -200,6 +181,16 @@ export default function AdminPage() {
   const [settingsState, setSettingsState] = useState<
     "idle" | "ready" | "hidden"
   >("idle");
+
+  const notify = useCallback((tone: "ok" | "err", message: string) => {
+    setToast({ id: Date.now(), tone, message });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -243,23 +234,30 @@ export default function AdminPage() {
       }
 
       const token = orderHeaders.Authorization.replace(/^Bearer\s+/i, "");
-      const [productsResponse, ordersResponse, settingsResult] =
-        await Promise.all([
-          fetch("/api/admin/products", {
-            headers: orderHeaders,
-          }),
-          fetch("/api/admin/orders", {
-            headers: orderHeaders,
-          }),
-          loadAdminSettingsFacts(token).catch(() => ({ ok: false as const })),
-        ]);
+      const [
+        productsResponse,
+        ordersResponse,
+        categoriesResponse,
+        settingsResult,
+      ] = await Promise.all([
+        fetch("/api/admin/products", {
+          headers: orderHeaders,
+        }),
+        fetch("/api/admin/orders", {
+          headers: orderHeaders,
+        }),
+        fetch("/api/admin/categories", {
+          headers: orderHeaders,
+        }),
+        loadAdminSettingsFacts(token).catch(() => ({ ok: false as const })),
+      ]);
 
-      if (productsResponse.status === 401 || productsResponse.status === 403) {
-        setIsAdmin(false);
-        return;
-      }
-
-      if (ordersResponse.status === 401 || ordersResponse.status === 403) {
+      if (
+        productsResponse.status === 401 ||
+        productsResponse.status === 403 ||
+        ordersResponse.status === 401 ||
+        ordersResponse.status === 403
+      ) {
         setIsAdmin(false);
         return;
       }
@@ -268,12 +266,17 @@ export default function AdminPage() {
         throw new Error("Failed to load admin data");
       }
 
-      const [p, o] = await Promise.all([
+      const [p, o, c] = await Promise.all([
         productsResponse.json(),
         ordersResponse.json(),
+        categoriesResponse.ok
+          ? categoriesResponse.json()
+          : Promise.resolve({ categories: [] }),
       ]);
       setIsAdmin(true);
-      setProducts(p.products ?? []);
+      setLoadError(null);
+      setProducts(visibleAdminProducts(p.products ?? []));
+      setCategories(c.categories ?? []);
       setOrders(o.orders ?? []);
       if (settingsResult.ok) {
         setSettings(settingsResult.facts);
@@ -282,7 +285,8 @@ export default function AdminPage() {
         setSettingsState("hidden");
       }
     } catch {
-      setIsAdmin(false);
+      setLoadError("The dashboard could not be loaded.");
+      setIsAdmin(true);
     } finally {
       setLoading(false);
     }
@@ -291,11 +295,15 @@ export default function AdminPage() {
   useEffect(() => {
     if (!authChecked) return;
     if (!user) {
-      setIsAdmin(false);
+      router.replace("/auth/login?next=/admin");
       return;
     }
-    void loadData();
-  }, [authChecked, loadData, user]);
+    if (isAdmin === false) {
+      router.replace("/");
+      return;
+    }
+    if (isAdmin === null) void loadData();
+  }, [authChecked, isAdmin, loadData, router, user]);
 
   useEffect(() => {
     if (
@@ -323,13 +331,16 @@ export default function AdminPage() {
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      setOrderActionError(payload.error || "Failed to update order status.");
+      const message = payload.error || "Failed to update order status.";
+      setOrderActionError(message);
+      notify("err", message);
       return;
     }
     const payload = await response.json();
     setOrders((prev) =>
       prev.map((o) => (o.id === id ? { ...o, ...payload.order } : o)),
     );
+    notify("ok", "Order status updated.");
   }
 
   async function refreshPaymentStatus(order: AdminOrder) {
@@ -441,87 +452,22 @@ export default function AdminPage() {
       notice: attempt.message,
       noticeTone: attempt.outcome === "rejected" ? "failed" : attempt.outcome,
     });
+    notify(
+      attempt.outcome === "failed" || attempt.outcome === "rejected"
+        ? "err"
+        : "ok",
+      attempt.message,
+    );
   }
 
-  function startEditingProduct(product: AdminProduct) {
-    setEditingProductId(product.id);
-    setProductError(null);
-    setStockForm({
-      sku: product.sku ?? "",
-      stock_count: String(product.stock_count ?? 0),
-      low_stock_threshold: String(product.low_stock_threshold ?? 5),
-      in_stock: product.in_stock,
-      variants: (product.product_variants ?? []).map((variant) => ({
-        key: variant.id,
-        size: variant.size ?? "",
-        material: variant.material ?? "",
-        sku: variant.sku,
-        stock_count: String(variant.stock_count),
-      })),
-    });
-  }
-
-  function updateVariant(index: number, patch: Partial<VariantDraft>) {
-    setStockForm((prev) => ({
-      ...prev,
-      variants: prev.variants.map((variant, variantIndex) =>
-        variantIndex === index ? { ...variant, ...patch } : variant,
-      ),
-    }));
-  }
-
-  async function saveProductInventory() {
-    if (!editingProductId) return;
-    setProductError(null);
-    try {
-      const headers = await getAdminAuthHeaders(true);
-      if (!headers) {
-        setIsAdmin(false);
-        return;
-      }
-
-      const cleanedVariants = stockForm.variants
-        .map((variant) => ({
-          size: variant.size || null,
-          material: variant.material || null,
-          sku: variant.sku.trim(),
-          stock_count: Number(variant.stock_count || 0),
-        }))
-        .filter((variant) => variant.sku);
-
-      const res = await fetch("/api/admin/products", {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({
-          id: editingProductId,
-          sku: stockForm.sku || null,
-          stock_count: Number(stockForm.stock_count || 0),
-          low_stock_threshold: Number(stockForm.low_stock_threshold || 5),
-          in_stock: stockForm.in_stock,
-          variants: cleanedVariants,
-        }),
-      });
-      if (res.status === 401 || res.status === 403) {
-        setIsAdmin(false);
-        return;
-      }
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save product");
-
-      setProducts((prev) =>
-        prev.map((product) =>
-          product.id === editingProductId ? data.product : product,
-        ),
-      );
-      setEditingProductId(null);
-    } catch (err) {
-      setProductError(err instanceof Error ? err.message : "Failed to save");
-    }
-  }
+  const denyAccess = useCallback(() => {
+    setIsAdmin(false);
+  }, []);
 
   const revenue = sumOrderRevenue(orders);
-  const lowStock = products.filter((product) => product.stock_count <= 5);
+  const listedProducts = visibleAdminProducts(products);
+  const lowStock = listedProducts.filter((product) => isLowStockAlert(product));
+  const pendingOrders = countPendingOrders(orders);
   const focusedOrder =
     orders.find((order) => order.id === focusedOrderId) ?? null;
 
@@ -540,21 +486,10 @@ export default function AdminPage() {
         <p className="admin-kicker">Admin</p>
       </header>
 
-      {!authChecked || (user && isAdmin === null) ? (
-        <div className="center-state">
+      {!authChecked || !user || isAdmin !== true ? (
+        <div className="center-state" aria-busy="true">
           <p className="quiet">Loading</p>
-        </div>
-      ) : !isAdmin ? (
-        <div className="center-state">
-          <h1 className="page-title">Access denied</h1>
-          <p className="quiet">
-            {user
-              ? `${user.email} is not an admin.`
-              : "Please sign in with an admin account."}
-          </p>
-          <a href="/auth/login" className="btn-primary">
-            Sign in
-          </a>
+          <div className="skeleton skeleton-line" />
         </div>
       ) : (
         <div className="admin-body">
@@ -584,279 +519,72 @@ export default function AdminPage() {
               </button>
             </div>
 
-            {tab === "dashboard" && (
-              <div className="stat-grid">
-                <Stat label="Products" value={String(products.length)} />
-                <Stat label="Orders" value={String(orders.length)} />
-                <Stat label="Revenue" value={formatPrice(revenue)} gold />
-                <Stat label="Low stock" value={String(lowStock.length)} />
-                <div className="panel panel-span">
-                  <h2 className="section-label">Low stock</h2>
-                  {lowStock.length === 0 ? (
-                    <p className="quiet">All products are stocked.</p>
-                  ) : (
-                    <ul className="history">
-                      {lowStock.map((product) => (
-                        <li key={product.id}>
-                          {product.name}{" "}
-                          <span className="gold">
-                            {product.stock_count} left
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+            {loadError ? <p className="field-error">{loadError}</p> : null}
+
+            {tab === "dashboard" &&
+              (loading && products.length === 0 && orders.length === 0 ? (
+                <div className="stat-grid" aria-busy="true">
+                  {Array.from({ length: 4 }, (_, index) => (
+                    <div className="stat" key={index}>
+                      <div className="skeleton skeleton-label" />
+                      <div className="skeleton skeleton-value" />
+                    </div>
+                  ))}
                 </div>
-              </div>
+              ) : (
+                <div className="stat-grid">
+                  <Stat
+                    label="Total Revenue"
+                    value={formatPrice(revenue)}
+                    gold
+                  />
+                  <Stat label="Pending Orders" value={String(pendingOrders)} />
+                  <Stat
+                    label="Total Products"
+                    value={String(listedProducts.length)}
+                  />
+                  <Stat
+                    label="Low Stock Alerts"
+                    value={String(countLowStockAlerts(products))}
+                  />
+                  <div className="panel panel-span">
+                    <h2 className="section-label">Low stock</h2>
+                    {lowStock.length === 0 ? (
+                      <p className="quiet">All products are stocked.</p>
+                    ) : (
+                      <ul className="history">
+                        {lowStock.map((product) => (
+                          <li key={product.id}>
+                            {product.name}{" "}
+                            <span className="gold">
+                              {product.stock_count} left
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+            {tab === "hero" && (
+              <HeroManager
+                getHeaders={getAdminAuthHeaders}
+                onToast={notify}
+                onDenied={denyAccess}
+              />
             )}
 
             {tab === "products" && (
-              <div className="stack">
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>SKU</th>
-                        <th>Category</th>
-                        <th>Price</th>
-                        <th>Stock</th>
-                        <th>Variants</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {products.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="empty">
-                            No products yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        products.map((product) => (
-                          <tr key={product.id}>
-                            <td>{product.name}</td>
-                            <td>{product.sku || "\u2014"}</td>
-                            <td>{product.categories?.name ?? "\u2014"}</td>
-                            <td className="gold">
-                              {formatPrice(Number(product.price))}
-                            </td>
-                            <td>
-                              {!product.in_stock
-                                ? `Out (${product.stock_count})`
-                                : product.stock_count <=
-                                    (product.low_stock_threshold ?? 5)
-                                  ? `Low (${product.stock_count})`
-                                  : product.stock_count}
-                            </td>
-                            <td>{product.product_variants?.length ?? 0}</td>
-                            <td>
-                              <button
-                                type="button"
-                                className="text-btn"
-                                onClick={() => startEditingProduct(product)}
-                              >
-                                Edit
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {editingProductId && (
-                  <div className="panel stack">
-                    <h2 className="section-label">Inventory</h2>
-                    <div className="form-grid two">
-                      <label className="field">
-                        <span>Product SKU</span>
-                        <input
-                          value={stockForm.sku}
-                          onChange={(e) =>
-                            setStockForm((prev) => ({
-                              ...prev,
-                              sku: e.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Base stock</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={stockForm.stock_count}
-                          onChange={(e) =>
-                            setStockForm((prev) => ({
-                              ...prev,
-                              stock_count: e.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Low stock threshold</span>
-                        <input
-                          type="number"
-                          min={1}
-                          value={stockForm.low_stock_threshold}
-                          onChange={(e) =>
-                            setStockForm((prev) => ({
-                              ...prev,
-                              low_stock_threshold: e.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label className="check-row">
-                        <input
-                          type="checkbox"
-                          checked={stockForm.in_stock}
-                          onChange={(e) =>
-                            setStockForm((prev) => ({
-                              ...prev,
-                              in_stock: e.target.checked,
-                            }))
-                          }
-                        />
-                        In stock
-                      </label>
-                    </div>
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Size</th>
-                            <th>Material</th>
-                            <th>SKU</th>
-                            <th>Stock</th>
-                            <th></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {stockForm.variants.length === 0 ? (
-                            <tr>
-                              <td colSpan={5} className="empty">
-                                No variants.
-                              </td>
-                            </tr>
-                          ) : (
-                            stockForm.variants.map((variant, index) => (
-                              <tr key={variant.key}>
-                                <td>
-                                  <input
-                                    aria-label="Size"
-                                    value={variant.size}
-                                    onChange={(e) =>
-                                      updateVariant(index, {
-                                        size: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </td>
-                                <td>
-                                  <input
-                                    aria-label="Material"
-                                    value={variant.material}
-                                    onChange={(e) =>
-                                      updateVariant(index, {
-                                        material: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </td>
-                                <td>
-                                  <input
-                                    aria-label="SKU"
-                                    value={variant.sku}
-                                    onChange={(e) =>
-                                      updateVariant(index, {
-                                        sku: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </td>
-                                <td>
-                                  <input
-                                    aria-label="Stock"
-                                    type="number"
-                                    min={0}
-                                    value={variant.stock_count}
-                                    onChange={(e) =>
-                                      updateVariant(index, {
-                                        stock_count: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="text-btn"
-                                    onClick={() =>
-                                      setStockForm((prev) => ({
-                                        ...prev,
-                                        variants: prev.variants.filter(
-                                          (_, variantIndex) =>
-                                            variantIndex !== index,
-                                        ),
-                                      }))
-                                    }
-                                  >
-                                    Remove
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        className="text-btn"
-                        onClick={() =>
-                          setStockForm((prev) => ({
-                            ...prev,
-                            variants: [
-                              ...prev.variants,
-                              {
-                                key: nextVariantKey(),
-                                size: "",
-                                material: "",
-                                sku: "",
-                                stock_count: "0",
-                              },
-                            ],
-                          }))
-                        }
-                      >
-                        Add variant
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={() => void saveProductInventory()}
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        className="text-btn"
-                        onClick={() => setEditingProductId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                    {productError ? (
-                      <p className="field-error">{productError}</p>
-                    ) : null}
-                  </div>
-                )}
-              </div>
+              <ProductCatalog
+                products={listedProducts}
+                categories={categories}
+                loading={loading}
+                getHeaders={getAdminAuthHeaders}
+                onProducts={setProducts}
+                onToast={notify}
+                onDenied={denyAccess}
+              />
             )}
 
             {tab === "orders" && (
@@ -872,21 +600,29 @@ export default function AdminPage() {
                   <table>
                     <thead>
                       <tr>
-                        <th>Order</th>
-                        <th>Customer</th>
+                        <th>Order ID</th>
+                        <th>Customer Name</th>
+                        {focusedOrder ? null : <th>Items Ordered</th>}
+                        <th>Total Amount</th>
                         {focusedOrder ? null : (
                           <>
-                            <th>Payment</th>
-                            <th>Fulfillment</th>
+                            <th>Date</th>
+                            <th>Fulfillment Status</th>
                           </>
                         )}
-                        <th>Total</th>
-                        {focusedOrder ? null : <th>Refunded</th>}
                         <th></th>
                       </tr>
                     </thead>
                     <tbody>
-                      {orders.length === 0 ? (
+                      {loading && orders.length === 0 ? (
+                        Array.from({ length: 4 }, (_, index) => (
+                          <tr key={`order-skeleton-${index}`}>
+                            <td colSpan={focusedOrder ? 4 : 7}>
+                              <div className="skeleton skeleton-line" />
+                            </td>
+                          </tr>
+                        ))
+                      ) : orders.length === 0 ? (
                         <tr>
                           <td colSpan={focusedOrder ? 4 : 7} className="empty">
                             No orders yet.
@@ -895,29 +631,50 @@ export default function AdminPage() {
                       ) : (
                         orders.map((order) => {
                           const figures = orderFigures(order);
+                          const items = orderLines(order.order_items)
+                            .map(
+                              (line) => `${line.name} \u00d7 ${line.quantity}`,
+                            )
+                            .join(", ");
                           return (
-                            <tr key={order.id}>
+                            <tr
+                              key={order.id}
+                              onClick={() => setFocusedOrderId(order.id)}
+                              className={
+                                focusedOrderId === order.id
+                                  ? "is-selected"
+                                  : undefined
+                              }
+                            >
+                              <td>{orderDisplayId(order.id)}</td>
                               <td>
-                                <p>{orderDisplayId(order.id)}</p>
-                                <p className="quiet">
-                                  {new Date(order.created_at).toLocaleString()}
+                                <p>
+                                  {order.customer_name ||
+                                    order.customer_email ||
+                                    "Guest"}
                                 </p>
+                                {order.customer_name && order.customer_email ? (
+                                  <p className="quiet">
+                                    {order.customer_email}
+                                  </p>
+                                ) : null}
                               </td>
-                              <td>
-                                {order.customer_name ||
-                                  order.customer_email ||
-                                  "Guest"}
+                              {focusedOrder ? null : (
+                                <td>{items || "\u2014"}</td>
+                              )}
+                              <td className="gold">
+                                {formatPrice(figures.total)}
                               </td>
                               {focusedOrder ? null : (
                                 <>
                                   <td>
-                                    {(
-                                      order.payment_status ||
-                                      figures.payment?.status ||
-                                      "unknown"
-                                    ).replace(/_/g, " ")}
+                                    {new Date(
+                                      order.created_at,
+                                    ).toLocaleString()}
                                   </td>
-                                  <td>
+                                  <td
+                                    onClick={(event) => event.stopPropagation()}
+                                  >
                                     <FulfillmentControl
                                       order={order}
                                       total={figures.total}
@@ -929,25 +686,14 @@ export default function AdminPage() {
                                   </td>
                                 </>
                               )}
-                              <td className="gold">
-                                {formatPrice(figures.total)}
-                              </td>
-                              {focusedOrder ? null : (
-                                <td>
-                                  {figures.settled <= 0 ? (
-                                    <span className="quiet">{"\u2014"}</span>
-                                  ) : (
-                                    <span className="gold">
-                                      {formatPrice(figures.settled)}
-                                    </span>
-                                  )}
-                                </td>
-                              )}
                               <td>
                                 <button
                                   type="button"
                                   className="text-btn"
-                                  onClick={() => setFocusedOrderId(order.id)}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setFocusedOrderId(order.id);
+                                  }}
                                   aria-pressed={focusedOrderId === order.id}
                                 >
                                   Open
@@ -1040,6 +786,14 @@ export default function AdminPage() {
           </main>
         </div>
       )}
+
+      <div className="toast-region" aria-live="polite">
+        {toast ? (
+          <p className={`toast toast-${toast.tone}`} role="status">
+            {toast.message}
+          </p>
+        ) : null}
+      </div>
 
       <footer className="admin-footer">{LEGAL_ENTITY}</footer>
     </div>
@@ -1140,6 +894,18 @@ function FulfillmentControl({
     statusPresentation.selectStatus,
     paymentSucceeded ? "succeeded" : rawPaymentStatus.toLowerCase(),
   );
+  const requestedStatuses = [
+    "pending",
+    "processing",
+    "shipped",
+    "delivered",
+    "cancelled",
+  ];
+  const legalStatuses = new Set<string>(statusOptions);
+  const fulfillmentChoices = [
+    ...statusOptions,
+    ...requestedStatuses.filter((status) => !legalStatuses.has(status)),
+  ];
   const currentSelectValue =
     statusOptions.find(
       (statusOption) => statusOption === statusPresentation.selectStatus,
@@ -1168,8 +934,15 @@ function FulfillmentControl({
           onChange={(e) => onStatus(e.target.value)}
           disabled={isFullyRefunded(total, settled)}
         >
-          {statusOptions.map((statusOption) => (
-            <option key={statusOption} value={statusOption}>
+          {fulfillmentChoices.map((statusOption) => (
+            <option
+              key={statusOption}
+              value={statusOption}
+              disabled={
+                !legalStatuses.has(statusOption) &&
+                statusOption !== currentSelectValue
+              }
+            >
               {formatOrderStatusLabel(statusOption)}
             </option>
           ))}
