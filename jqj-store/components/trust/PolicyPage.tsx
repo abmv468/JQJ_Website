@@ -22,6 +22,7 @@ type PolicyPageProps = {
   contactDetails?: PolicyContactDetail[];
   sections: PolicySection[];
   disclaimer?: string;
+  media?: ReactNode;
   children?: ReactNode;
 };
 
@@ -32,10 +33,12 @@ export default function PolicyPage({
   contactDetails = [],
   sections,
   disclaimer,
+  media,
   children,
 }: PolicyPageProps) {
   return (
     <SupportLayout title={title} intro={intro}>
+      {media}
       <div className="support-meta">
         <p>
           <span className="font-medium">Effective Date:</span> {effectiveDate}
