@@ -200,6 +200,34 @@ describe("admin product listing hide", () => {
     ).toBe(true);
   });
 
+  it("keeps a paid reservation from releasing its product", async () => {
+    db.seed("orders", [
+      {
+        id: "order-paid",
+        status: "paid",
+        total_amount: 10,
+        refunded_amount: 0,
+        inventory_reserved: true,
+      },
+    ]);
+    db.seed("order_items", [
+      {
+        id: "line-paid",
+        order_id: "order-paid",
+        product_id: "prod-amethyst",
+        quantity: 1,
+        price_at_purchase: 10,
+      },
+    ]);
+    const response = await DELETE(
+      adminRequest("http://localhost:3000/api/admin/products?id=prod-amethyst"),
+    );
+    expect(response.status).toBe(409);
+    expect(
+      db.rowsOf("products").some((row) => row.id === "prod-amethyst"),
+    ).toBe(true);
+  });
+
   it("lets a fulfilled order release its product", async () => {
     db.seed("orders", [
       {

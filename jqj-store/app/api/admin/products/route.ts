@@ -16,6 +16,8 @@ const noStore = { "Cache-Control": "no-store" };
 const OPEN_HOLD_STATUSES = new Set([
   "pending",
   "processing",
+  "paid",
+  "packed",
   "failed",
   "failed_fulfillment",
   "inventory_exception",
@@ -399,12 +401,14 @@ export async function PUT(req: Request) {
             if (inserted?.id) insertedVariantIds.push(inserted.id);
           }
         }
-        for (const variantId of existingIds) {
-          if (kept.has(variantId)) continue;
+        const removedIds = [...existingIds].filter(
+          (variantId) => !kept.has(variantId),
+        );
+        if (removedIds.length) {
           const { error } = await supabase
             .from("product_variants")
             .delete()
-            .eq("id", variantId);
+            .in("id", removedIds);
           if (error) throw error;
         }
       }
