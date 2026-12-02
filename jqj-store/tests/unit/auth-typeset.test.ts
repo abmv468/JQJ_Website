@@ -157,7 +157,7 @@ describe("auth contracts", () => {
 
   it("keeps sign-in, confirmation, and reset behaviour on the existing routes", () => {
     const login = source("app/(auth)/auth/login/login-form.tsx");
-    expect(login).toContain("sanitizeNextPath");
+    expect(login).toContain("authNextPath");
     expect(login).toContain("router.push(nextPath)");
     expect(login).toMatch(/authRedirectUrl\(\s*"\/auth\/confirm"/);
     expect(login).toContain("signInWithPassword");

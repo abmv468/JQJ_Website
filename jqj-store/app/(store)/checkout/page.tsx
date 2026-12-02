@@ -22,6 +22,7 @@ import {
   codPaymentLabel,
 } from "@/lib/checkout-fees";
 import { computeShippingUsd } from "@/lib/shipping";
+import { experienceHref, shopExperience } from "@/lib/shop-experience";
 
 const AIRWALLEX_SDK_SRC =
   "https://static.airwallex.com/components/sdk/v1/index.js";
@@ -237,6 +238,10 @@ export default function CheckoutPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const experience = shopExperience(
+      window.location.pathname,
+      new URLSearchParams(window.location.search).get("experience"),
+    );
 
     if (!form.email || !form.firstName || !form.address || !form.city) {
       setError("Please complete the required fields.");
@@ -285,7 +290,10 @@ export default function CheckoutPage() {
           const paidIntent = data.intentId
             ? `&intent_id=${encodeURIComponent(data.intentId)}`
             : "";
-          window.location.href = `/order-confirmation?provider=airwallex&order_id=${encodeURIComponent(data.orderId)}${paidIntent}`;
+          window.location.href = experienceHref(
+            `/order-confirmation?provider=airwallex&order_id=${encodeURIComponent(data.orderId)}${paidIntent}`,
+            experience,
+          );
           return;
         }
 
@@ -310,12 +318,11 @@ export default function CheckoutPage() {
           env: data.sdkEnv,
           enabledElements: ["payments"],
         });
-        const successUrl = `${window.location.origin}/order-confirmation?provider=airwallex&order_id=${encodeURIComponent(
+        const returnPath = `/order-confirmation?provider=airwallex&order_id=${encodeURIComponent(
           data.orderId,
         )}&intent_id=${encodeURIComponent(data.intentId)}`;
-        const failUrl = `${window.location.origin}/order-confirmation?provider=airwallex&order_id=${encodeURIComponent(
-          data.orderId,
-        )}&intent_id=${encodeURIComponent(data.intentId)}&state=failed`;
+        const successUrl = `${window.location.origin}${experienceHref(returnPath, experience)}`;
+        const failUrl = `${window.location.origin}${experienceHref(`${returnPath}&state=failed`, experience)}`;
 
         await payments.redirectToCheckout({
           intent_id: data.intentId,
@@ -329,7 +336,10 @@ export default function CheckoutPage() {
         setPaymentStage("idle");
       } else {
         clearCart();
-        window.location.href = `/order-confirmation?order_id=${data.orderId}&method=cod`;
+        window.location.href = experienceHref(
+          `/order-confirmation?order_id=${encodeURIComponent(data.orderId)}&method=cod`,
+          experience,
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");

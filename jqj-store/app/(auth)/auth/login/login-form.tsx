@@ -5,10 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import InboxPanel from "@/components/auth/InboxPanel";
-import { sanitizeNextPath } from "@/lib/auth/sanitize-next-path";
 import { loginStatusMessage, readNoticeEmail } from "@/lib/auth/notice";
 import { PASSWORDS_DO_NOT_MATCH, plainAuthError } from "@/lib/auth/plain-error";
-import { authRedirectUrl } from "@/lib/auth/redirect-url";
+import {
+  authNextPath,
+  authPathWithNext,
+  authRedirectUrl,
+} from "@/lib/auth/redirect-url";
 import { createClient } from "@/lib/supabase/client";
 
 const SIGN_IN_ERROR =
@@ -34,7 +37,7 @@ export default function LoginForm() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const next = sanitizeNextPath(params.get("next"));
+    const next = authNextPath(params);
     setNextPath(next);
     setStatusMessage(loginStatusMessage(params.get("status")));
     const confirmedEmail = readNoticeEmail(
@@ -44,11 +47,7 @@ export default function LoginForm() {
     );
     if (confirmedEmail) {
       setInboxEmail(confirmedEmail);
-      setBackHref(
-        params.has("next")
-          ? `/auth/login?next=${encodeURIComponent(next)}`
-          : "/auth/login",
-      );
+      setBackHref(authPathWithNext("/auth/login", next));
     }
   }, []);
 
@@ -57,15 +56,11 @@ export default function LoginForm() {
     params.set("notice", "confirm");
     params.set("email", address);
     params.delete("status");
-    const next = sanitizeNextPath(params.get("next"));
+    const next = authNextPath(params);
     setInboxEmail(address);
     setErrorMessage(null);
     setResendNote(null);
-    setBackHref(
-      params.has("next")
-        ? `/auth/login?next=${encodeURIComponent(next)}`
-        : "/auth/login",
-    );
+    setBackHref(authPathWithNext("/auth/login", next));
     router.replace(`/auth/login?${params.toString()}`);
   }
 
@@ -98,6 +93,7 @@ export default function LoginForm() {
             emailRedirectTo: authRedirectUrl(
               "/auth/confirm",
               window.location.origin,
+              nextPath,
             ),
           },
         });
@@ -134,6 +130,7 @@ export default function LoginForm() {
           emailRedirectTo: authRedirectUrl(
             "/auth/confirm",
             window.location.origin,
+            nextPath,
           ),
         },
       });
@@ -274,7 +271,10 @@ export default function LoginForm() {
           </button>
           {mode === "signin" ? (
             <div className="form-footer">
-              <Link href="/auth/forgot-password" className="text-link">
+              <Link
+                href={authPathWithNext("/auth/forgot-password", nextPath)}
+                className="text-link"
+              >
                 Forgot password?
               </Link>
             </div>
