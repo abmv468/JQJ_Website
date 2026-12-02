@@ -1,6 +1,6 @@
 # JQD Group — E-Commerce Storefront
 
-Dark luxury jewelry storefront for **JQD Group**, built with Next.js 14 (App Router), Tailwind CSS, Supabase, Airwallex and Resend.
+Natural stone jewellery storefront for **Jewellery Quintessential**, built with Next.js 14 (App Router), Tailwind CSS, Supabase, Airwallex and Resend.
 
 ## Getting started
 
@@ -30,6 +30,8 @@ npm run dev                        # http://localhost:3000
 ## Pages
 
 - `/` — Home (hero, latest collections, top products, shop by stone, story)
+- `/women` and `/men` — Shopping experiences with distinct visual treatments
+- `/shop` — Complete public catalog
 - `/new` — New arrivals listing
 - `/bracelets` — Bracelets (supports `?tag=limited` and `?stone=`)
 - `/necklaces` — Necklaces
@@ -40,6 +42,42 @@ npm run dev                        # http://localhost:3000
 - `/auth/login` — Sign in / create account
 - `/account` — Profile + order history
 - `/admin` — Admin dashboard (gated by `ADMIN_EMAIL`)
+
+The draft product selections for the shopping experiences are defined in
+`data/proposed-shop-edits.ts` and require owner approval before publication.
+Selections can overlap and do not alter product or checkout data. Shared
+shopping links carry the selected experience in the URL; Shop All removes the
+selection and shows the complete public catalog.
+
+## Customer care and policies
+
+- `/help` and `/policies` group help topics and policy documents.
+- `/measure` includes a centimetre/inch fit calculator based on the existing
+  guide and an illustrated wrist-measurement walkthrough. It does not select an
+  inventory size or change the cart.
+- `/faqs` provides searchable topics and keyboard-accessible disclosures.
+  Visible answers and FAQ structured data use the same source.
+  Search and calculator controls wait for hydration to prevent lost early
+  input. Without JavaScript, FAQ disclosures and the written sizing guide
+  remain available.
+- `/gift-packaging` directs customers to confirm available packaging before
+  ordering. It does not promise complimentary wrapping or specific packaging.
+- `/track-order` links to dispatch-email guidance, authenticated account
+  history, and shipping support. It is not a public order lookup or carrier API.
+- `/refund-policy` and `/returns` share `data/returns-policy.ts`, preserving
+  the existing eligibility, exceptions, and refund terms.
+- `/repair` includes warranty enquiry guidance without introducing a new
+  coverage period or guarantee. Existing policy URLs and effective dates remain.
+
+`components/trust/SupportLayout.tsx` and `app/support.css` provide the shared
+responsive help layout and light/dark experience tokens. Footer and sidebar
+links use `data/support-navigation.ts`. The decorative customer-care still life
+at `public/images/customer-care.webp` is AI-generated, not product or packaging
+photography. It was generated with the available image tool when Higgsfield's
+account endpoint was unavailable; no reference-brand assets were copied.
+
+Validate with `npm test -- tests/unit/support-pages.test.ts` and
+`npx playwright test support-pages.spec.ts` (after a test-environment build).
 
 ## Backend setup
 

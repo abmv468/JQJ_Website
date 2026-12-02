@@ -1,4 +1,5 @@
 import { CartProvider } from "@/context/CartContext";
+import { ShopExperienceProvider } from "@/context/ShopExperienceContext";
 import StoreShell from "@/components/layout/StoreShell";
 
 export default function StoreLayout({
@@ -8,7 +9,9 @@ export default function StoreLayout({
 }) {
   return (
     <CartProvider>
-      <StoreShell>{children}</StoreShell>
+      <ShopExperienceProvider>
+        <StoreShell>{children}</StoreShell>
+      </ShopExperienceProvider>
     </CartProvider>
   );
 }

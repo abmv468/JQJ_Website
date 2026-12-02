@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import InboxPanel from "@/components/auth/InboxPanel";
 import { readNoticeEmail } from "@/lib/auth/notice";
 import { plainAuthError } from "@/lib/auth/plain-error";
-import { authRedirectUrl } from "@/lib/auth/redirect-url";
+import {
+  authNextPath,
+  authPathWithNext,
+  authRedirectUrl,
+} from "@/lib/auth/redirect-url";
 import { createClient } from "@/lib/supabase/client";
 
 const RESET_ERROR = "We couldn\u2019t send a reset link. Please try again.";
@@ -18,9 +22,11 @@ export default function ForgotPasswordForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [inboxEmail, setInboxEmail] = useState<string | null>(null);
   const [resendNote, setResendNote] = useState<string | null>(null);
+  const [nextPath, setNextPath] = useState("/account");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    setNextPath(authNextPath(params));
     const sent = readNoticeEmail(
       params.get("notice"),
       params.get("email"),
@@ -35,6 +41,7 @@ export default function ForgotPasswordForm() {
       redirectTo: authRedirectUrl(
         "/auth/reset-password",
         window.location.origin,
+        nextPath,
       ),
     });
     if (error) throw error;
@@ -86,7 +93,7 @@ export default function ForgotPasswordForm() {
         pending={loading}
         error={errorMessage}
         statusNote={resendNote}
-        backHref="/auth/login"
+        backHref={authPathWithNext("/auth/login", nextPath)}
       />
     );
   }
@@ -124,7 +131,10 @@ export default function ForgotPasswordForm() {
           </p>
         ) : null}
         <div className="secondary-row">
-          <Link href="/auth/login" className="text-link">
+          <Link
+            href={authPathWithNext("/auth/login", nextPath)}
+            className="text-link"
+          >
             Back to sign in
           </Link>
         </div>

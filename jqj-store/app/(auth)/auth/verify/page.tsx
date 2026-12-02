@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { authPathWithNext } from "@/lib/auth/redirect-url";
 import { sanitizeNextPath } from "@/lib/auth/sanitize-next-path";
 
 export const metadata: Metadata = {
@@ -39,7 +40,10 @@ export default function VerifyPage({
         <p className="page-lead">
           This confirmation link is invalid or has expired.
         </p>
-        <Link href="/auth/login" className="btn-primary">
+        <Link
+          href={authPathWithNext("/auth/login", next)}
+          className="btn-primary"
+        >
           Back to sign in
         </Link>
         <p className="note">

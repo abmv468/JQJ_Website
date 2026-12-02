@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import PolicyPage from "@/components/trust/PolicyPage";
+import SizeCalculator from "@/components/trust/SizeCalculator";
+import WristMeasurementVisual from "@/components/trust/WristMeasurementVisual";
 import { pageSocial } from "@/lib/page-social";
 
 const TITLE = "Bracelet Wrist Size Guide — Jewellery Quintessential";
@@ -53,6 +55,9 @@ export default function MeasurePage() {
           ],
         },
       ]}
-    />
+    >
+      <WristMeasurementVisual />
+      <SizeCalculator />
+    </PolicyPage>
   );
 }

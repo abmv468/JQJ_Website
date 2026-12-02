@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import CollectionView from "@/components/product/CollectionView";
 import { getProductsByCategory } from "@/data/products";
 import { pageTwitter } from "@/lib/page-social";
+import { selectProposedShopEdit } from "@/data/proposed-shop-edits";
+import { parseShopEdit } from "@/lib/shop-experience";
 
 const TITLE = "Gemstone Necklaces — Jewellery Quintessential";
 const DESCRIPTION =
@@ -10,10 +12,18 @@ const DESCRIPTION =
 export function generateMetadata({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }): Metadata {
   const isFiltered = Boolean(
-    searchParams.stone || searchParams.tag || searchParams.q,
+    searchParams.stone ||
+    searchParams.tag ||
+    searchParams.q ||
+    searchParams.experience,
   );
 
   return {
@@ -33,15 +43,22 @@ export function generateMetadata({
 export default function NecklacesPage({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }) {
+  const experience = parseShopEdit(searchParams.experience);
   const items = getProductsByCategory("necklaces");
 
   return (
     <CollectionView
+      key={experience ?? "all"}
       title="Necklaces"
       subtitle="Pendants and strands that blend gemstone symbolism, refined metalwork, and modern elegance."
-      products={items}
+      products={selectProposedShopEdit(items, experience)}
       editorialSections={[
         {
           title: "Gemstone necklaces with natural character",

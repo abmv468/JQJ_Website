@@ -85,6 +85,13 @@ export async function installCheckoutIsolation(page: Page, baseURL?: string) {
             redirectToCheckout: async (props) => {
               store.push({ type: "redirect", intent_id: props.intent_id });
               sessionStorage.setItem("aw-calls", JSON.stringify(store));
+              sessionStorage.setItem(
+                "aw-return-urls",
+                JSON.stringify({
+                  successUrl: props.successUrl,
+                  failUrl: props.failUrl,
+                }),
+              );
               window.location.assign(props.successUrl);
             },
           },

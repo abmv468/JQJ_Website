@@ -14,6 +14,7 @@ import {
   PASSWORD_TOO_SHORT,
   plainAuthError,
 } from "@/lib/auth/plain-error";
+import { authNextPath, authPathWithNext } from "@/lib/auth/redirect-url";
 import { createClient } from "@/lib/supabase/client";
 
 const RESET_ERROR = "We couldn\u2019t reset your password. Please try again.";
@@ -40,9 +41,11 @@ export default function ResetPasswordForm() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [nextPath, setNextPath] = useState("/account");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    setNextPath(authNextPath(params));
     const linkFailed =
       params.has("error") ||
       params.has("error_description") ||
@@ -115,7 +118,9 @@ export default function ResetPasswordForm() {
       if (error) throw error;
 
       await supabase.auth.signOut();
-      router.push("/auth/login?status=password-updated");
+      router.push(
+        authPathWithNext("/auth/login?status=password-updated", nextPath),
+      );
       router.refresh();
     } catch (err) {
       const message = plainAuthError(err, RESET_ERROR);
@@ -143,11 +148,17 @@ export default function ResetPasswordForm() {
           <p className="page-lead">
             This reset link is invalid or has expired.
           </p>
-          <Link href="/auth/forgot-password" className="btn-primary">
+          <Link
+            href={authPathWithNext("/auth/forgot-password", nextPath)}
+            className="btn-primary"
+          >
             Request a new reset link
           </Link>
           <div className="secondary-row">
-            <Link href="/auth/login" className="text-link">
+            <Link
+              href={authPathWithNext("/auth/login", nextPath)}
+              className="text-link"
+            >
               Back to sign in
             </Link>
           </div>

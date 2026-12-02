@@ -85,11 +85,15 @@ test("returns, shipping, and FAQ copy share RETURNS_DAYS", async ({ page }) => {
   ).toBeVisible();
 
   await openPage(page, "/faqs");
+  await page.getByText("Can I return my item?", { exact: true }).click();
   await expect(
     page.getByText(
       `Eligible returns are accepted within ${RETURNS_DAYS} days of delivery. Customers pay return shipping.`,
     ),
   ).toBeVisible();
+  await page
+    .getByText("Can I exchange for a different size?", { exact: true })
+    .click();
   await expect(
     page.getByText(
       `Eligible bracelet exchange and resize requests are accepted within ${RETURNS_DAYS} days of delivery.`,

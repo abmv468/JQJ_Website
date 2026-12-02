@@ -1,10 +1,18 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/ui/ExperienceLink";
 import type {
   JournalBlock,
   JournalPost,
   JournalRelatedLink,
 } from "@/data/journal";
+import { DEFAULT_SITE_URL } from "@/lib/seo";
+
+function relatedHref(href: string) {
+  const url = new URL(href, DEFAULT_SITE_URL);
+  return url.origin === DEFAULT_SITE_URL
+    ? `${url.pathname}${url.search}${url.hash}`
+    : href;
+}
 
 function ArticleBlock({ block }: { block: JournalBlock }) {
   switch (block.type) {
@@ -37,7 +45,7 @@ function RelatedLinks({ links }: { links: readonly JournalRelatedLink[] }) {
               {" · "}
             </span>
           ) : null}
-          <a href={link.href}>{link.label}</a>
+          <Link href={relatedHref(link.href)}>{link.label}</Link>
         </span>
       ))}
     </p>

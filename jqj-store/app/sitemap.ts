@@ -7,6 +7,9 @@ import { absoluteUrl } from "@/lib/seo";
 
 const publicPaths = [
   "/",
+  "/women",
+  "/men",
+  "/shop",
   "/new",
   "/bracelets",
   "/necklaces",
@@ -15,6 +18,11 @@ const publicPaths = [
   "/care",
   "/faqs",
   "/contact",
+  "/help",
+  "/policies",
+  "/gift-packaging",
+  "/track-order",
+  "/refund-policy",
   "/shipping",
   "/returns",
   "/repair",
