@@ -40,6 +40,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+[data-experience="women"][data-shopping-surface="true"] main {
+  background: #f3f5f3;
+  color: #203532;
+}
+
+[data-experience="women"][data-shopping-surface="true"] main .input-field {
+  border-color: #9eada5;
+  background: #fff;
+  color: #203532;
+}
+
+[data-experience="women"][data-shopping-surface="true"]
+  main
+  .input-field::placeholder {
+  color: #536760;
+}
+
 ::selection {
   background: rgba(187, 157, 123, 0.28);
   color: #ffffff;
@@ -56,6 +73,12 @@ select {
 :where(a, button, input, textarea, select):focus-visible {
   outline: 2px solid #e1c19d;
   outline-offset: 3px;
+}
+
+[data-experience="women"][data-shopping-surface="true"]
+  main
+  :where(a, button, input, textarea, select):focus-visible {
+  outline-color: #203532;
 }
 
 /*

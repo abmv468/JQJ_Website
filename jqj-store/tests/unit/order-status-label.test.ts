@@ -288,7 +288,7 @@ describe("formatCustomerOrderStatusLabel", () => {
 
   it("does not render a status slug on the account order or fulfilment line", () => {
     const source = readFileSync(
-      path.join(process.cwd(), "app/(store)/account/page.tsx"),
+      path.join(process.cwd(), "app/(store)/account/AccountClient.tsx"),
       "utf8",
     );
 

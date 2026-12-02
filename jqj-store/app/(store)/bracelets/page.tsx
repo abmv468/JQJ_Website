@@ -5,6 +5,8 @@ import {
   getProductsByCategory,
 } from "@/data/products";
 import { pageTwitter } from "@/lib/page-social";
+import { selectProposedShopEdit } from "@/data/proposed-shop-edits";
+import { parseShopEdit } from "@/lib/shop-experience";
 
 const TITLE = "Natural Stone Bracelets — Jewellery Quintessential";
 const DESCRIPTION =
@@ -13,10 +15,18 @@ const DESCRIPTION =
 export function generateMetadata({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }): Metadata {
   const isFiltered = Boolean(
-    searchParams.stone || searchParams.tag || searchParams.q,
+    searchParams.stone ||
+    searchParams.tag ||
+    searchParams.q ||
+    searchParams.experience,
   );
 
   return {
@@ -36,8 +46,14 @@ export function generateMetadata({
 export default function BraceletsPage({
   searchParams,
 }: {
-  searchParams: { stone?: string; tag?: string; q?: string };
+  searchParams: {
+    stone?: string;
+    tag?: string;
+    q?: string;
+    experience?: string;
+  };
 }) {
+  const experience = parseShopEdit(searchParams.experience);
   const items =
     searchParams.tag === "limited"
       ? getLimitedEditionProducts()
@@ -45,10 +61,11 @@ export default function BraceletsPage({
 
   return (
     <CollectionView
+      key={experience ?? "all"}
       title="Bracelets"
       limitedTitle="Limited Edition"
       subtitle="Museum-inspired bracelet designs with carefully selected natural stones and considered finishing."
-      products={items}
+      products={selectProposedShopEdit(items, experience)}
       editorialSections={[
         {
           title: "Natural stone bracelets for everyday wear",

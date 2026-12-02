@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 export default function RepairPage() {
   return (
     <PolicyPage
-      title="Repairs"
+      title="Warranty & Repairs"
       intro="Jewellery is made to be worn. When a piece needs attention, our support team can help assess the available repair options."
       effectiveDate="July 28, 2026"
       contactDetails={[
@@ -30,6 +30,12 @@ export default function RepairPage() {
         },
       ]}
       sections={[
+        {
+          title: "Check Warranty Cover",
+          paragraphs: [
+            "For a warranty enquiry, send your order details and photos to support. Ask us to confirm any cover that applies to your piece and the available options before sending it for assessment.",
+          ],
+        },
         {
           title: "Request an Assessment",
           paragraphs: [

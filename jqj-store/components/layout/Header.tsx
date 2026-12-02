@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/ExperienceLink";
 import Image from "next/image";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -26,6 +26,8 @@ import { useCart } from "@/context/CartContext";
 import { isCartBadgeHidden } from "@/lib/cart-storage";
 import { useCurrency } from "@/context/CurrencyContext";
 import { createClient } from "@/lib/supabase/client";
+import { useShopExperience } from "@/context/ShopExperienceContext";
+import { experienceHref } from "@/lib/shop-experience";
 
 const navLinks = [
   { label: "New", href: "/new" },
@@ -219,6 +221,7 @@ export default function Header() {
   const badgeHidden = isCartBadgeHidden(hydrated, itemCount);
   const { currency, setCurrency, supportedCurrencies } = useCurrency();
   const router = useRouter();
+  const experience = useShopExperience();
   const pathname = usePathname();
   const journalCurrent = isJournalNavCurrent(pathname);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -389,9 +392,9 @@ export default function Header() {
     event.preventDefault();
     const query = searchQuery.trim();
     const target = query
-      ? `/new?q=${encodeURIComponent(query)}#catalog-search`
-      : "/new#catalog-search";
-    router.push(target);
+      ? `/shop?q=${encodeURIComponent(query)}#catalog-search`
+      : "/shop#catalog-search";
+    router.push(experienceHref(target, experience));
     setSearchOpen(false);
   }
 

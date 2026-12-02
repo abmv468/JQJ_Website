@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/ExperienceLink";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useShopExperience } from "@/context/ShopExperienceContext";
+import { experienceHref } from "@/lib/shop-experience";
 import {
   JOURNAL_CATEGORIES,
   JOURNAL_INTRO,
@@ -24,6 +26,7 @@ export default function JournalIndex({
   initialQuery,
 }: JournalIndexProps) {
   const router = useRouter();
+  const experience = useShopExperience();
   const [query, setQuery] = useState(initialQuery);
   const trimmed = query.trim();
   const notes = filterJournalPosts(JOURNAL_POSTS, { category, query: trimmed });
@@ -36,9 +39,10 @@ export default function JournalIndex({
       params.set("category", category);
     if (trimmed) params.set("q", trimmed);
     const search = params.toString();
-    router.replace(search ? `/journal?${search}` : "/journal", {
-      scroll: false,
-    });
+    router.replace(
+      experienceHref(search ? `/journal?${search}` : "/journal", experience),
+      { scroll: false },
+    );
   }
 
   return (

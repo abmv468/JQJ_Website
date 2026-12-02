@@ -22,7 +22,7 @@ Core principles implemented:
 3. Backend creates a pending order and reserves inventory.
 4. Backend creates Airwallex PaymentIntent (`/api/v1/pa/payment_intents/create`).
 5. Frontend initializes Airwallex.js and redirects with `payments.redirectToCheckout(...)`.
-6. Customer returns to `/order-confirmation?provider=airwallex&order_id=...`.
+6. Customer returns to `/order-confirmation?provider=airwallex&order_id=...`. When selected, `experience=women` or `experience=men` is retained on success and failure returns.
 7. Frontend calls `POST /api/checkout/airwallex/verify`.
 8. Backend retrieves PaymentIntent status and syncs order/payment state.
 9. Final source of truth remains webhook events at `/api/webhooks/airwallex`.

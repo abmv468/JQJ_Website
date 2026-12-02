@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/ExperienceLink";
 import { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -388,7 +388,9 @@ export default function CollectionView({
   ) => {
     if (options.length === 0) {
       return (
-        <p className="pb-4 text-xs text-brand-muted">No options available.</p>
+        <p className="pb-4 text-xs text-brand-muted women:text-[#536760]">
+          No options available.
+        </p>
       );
     }
 
@@ -397,7 +399,7 @@ export default function CollectionView({
         {options.map((option) => (
           <label
             key={option.value}
-            className="flex cursor-pointer items-center gap-2 text-xs text-brand-muted transition-colors hover:text-white"
+            className="flex cursor-pointer items-center gap-2 text-xs text-brand-muted transition-colors hover:text-white women:text-[#536760] women:hover:text-[#203532]"
           >
             <input
               type="checkbox"
@@ -417,7 +419,9 @@ export default function CollectionView({
               />
             )}
             <span className="flex-1">{option.value}</span>
-            <span className="text-brand-muted/70">({option.count})</span>
+            <span className="text-brand-muted/70 women:text-[#536760]">
+              ({option.count})
+            </span>
           </label>
         ))}
       </div>
@@ -436,7 +440,7 @@ export default function CollectionView({
       case "Price":
         return (
           <div className="space-y-3 pb-4">
-            <div className="flex items-center justify-between text-[11px] text-brand-muted">
+            <div className="flex items-center justify-between text-[11px] text-brand-muted women:text-[#536760]">
               <span>{formatPrice(priceRange[0])}</span>
               <span>{formatPrice(priceRange[1])}</span>
             </div>
@@ -465,7 +469,7 @@ export default function CollectionView({
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <label className="border border-brand-border px-2 py-2 text-xs text-brand-muted focus-within:border-brand-gold">
+              <label className="border border-brand-border px-2 py-2 text-xs text-brand-muted focus-within:border-brand-gold women:text-[#536760]">
                 <span className="sr-only">Minimum price</span>
                 <span aria-hidden="true" className="mr-1">
                   $
@@ -478,10 +482,10 @@ export default function CollectionView({
                   onChange={(event) =>
                     updateMinimumPrice(Number(event.target.value))
                   }
-                  className="w-full bg-transparent text-right text-xs text-white outline-none"
+                  className="w-full bg-transparent text-right text-xs text-white outline-none women:text-[#203532]"
                 />
               </label>
-              <label className="border border-brand-border px-2 py-2 text-xs text-brand-muted focus-within:border-brand-gold">
+              <label className="border border-brand-border px-2 py-2 text-xs text-brand-muted focus-within:border-brand-gold women:text-[#536760]">
                 <span className="sr-only">Maximum price</span>
                 <span aria-hidden="true" className="mr-1">
                   $
@@ -494,7 +498,7 @@ export default function CollectionView({
                   onChange={(event) =>
                     updateMaximumPrice(Number(event.target.value))
                   }
-                  className="w-full bg-transparent text-right text-xs text-white outline-none"
+                  className="w-full bg-transparent text-right text-xs text-white outline-none women:text-[#203532]"
                 />
               </label>
             </div>
@@ -503,7 +507,7 @@ export default function CollectionView({
       case "Availability":
         return (
           <div className="pb-4">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-brand-muted hover:text-white">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-brand-muted hover:text-white women:text-[#536760] women:hover:text-[#203532]">
               <input
                 type="checkbox"
                 checked={inStockOnly}
@@ -538,7 +542,7 @@ export default function CollectionView({
             <button
               type="button"
               onClick={() => setStone(undefined)}
-              className={`text-left text-xs ${
+              className={`text-left text-xs women:text-[#34554a] women:hover:text-[#203532] ${
                 !stone ? "text-brand-gold" : "text-brand-muted hover:text-white"
               }`}
             >
@@ -549,7 +553,7 @@ export default function CollectionView({
                 key={stoneOption}
                 type="button"
                 onClick={() => setStone(stoneOption)}
-                className={`text-left text-xs ${
+                className={`text-left text-xs women:text-[#34554a] women:hover:text-[#203532] ${
                   stone === stoneOption
                     ? "text-brand-gold"
                     : "text-brand-muted hover:text-white"
@@ -574,7 +578,7 @@ export default function CollectionView({
       <button
         type="button"
         aria-expanded={openGroup === group}
-        className="flex w-full items-center justify-between py-3 text-xs uppercase tracking-wider2 text-white/80 hover:text-white"
+        className="flex w-full items-center justify-between py-3 text-xs uppercase tracking-wider2 text-white/80 hover:text-white women:text-[#203532] women:hover:text-[#34554a]"
         onClick={() => setOpenGroup(openGroup === group ? null : group)}
       >
         {group}
@@ -590,56 +594,59 @@ export default function CollectionView({
 
   return (
     <div className="container-site py-12">
-      <nav className="mb-6 text-xs uppercase tracking-wider2 text-brand-muted">
+      <nav className="mb-6 text-xs uppercase tracking-wider2 text-brand-muted women:text-[#536760]">
         <ol className="flex items-center gap-2">
           <li>
-            <Link href="/" className="transition-colors hover:text-white">
+            <Link
+              href="/"
+              className="transition-colors hover:text-white women:hover:text-[#203532]"
+            >
               Home
             </Link>
           </li>
           <li>/</li>
-          <li className="text-white">{displayTitle}</li>
+          <li className="text-white women:text-[#203532]">{displayTitle}</li>
         </ol>
       </nav>
 
       <header className="mb-10 text-center">
-        <h1 className="scroll-clear font-heading text-2xl font-light uppercase tracking-wider2 text-white">
+        <h1 className="scroll-clear font-heading text-2xl font-light uppercase tracking-wider2 text-white women:text-[#203532]">
           {displayTitle}
         </h1>
         {subtitle && (
-          <p className="mx-auto mt-3 max-w-2xl text-sm text-brand-muted">
+          <p className="mx-auto mt-3 max-w-2xl text-sm text-brand-muted women:text-[#536760]">
             {subtitle}
           </p>
         )}
       </header>
 
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-y border-brand-border py-3">
-        <div className="flex flex-wrap items-center gap-3 text-brand-muted">
+        <div className="flex flex-wrap items-center gap-3 text-brand-muted women:text-[#536760]">
           <LayoutGrid className="h-4 w-4" />
           <Rows3 className="h-4 w-4" />
           <span className="text-xs">{filtered.length} items</span>
           <button
             type="button"
             onClick={() => setMobileFiltersOpen(true)}
-            className="inline-flex items-center gap-2 border border-brand-border px-3 py-2 text-xs uppercase tracking-wider2 text-white/85 transition-colors hover:border-white/40 hover:text-white lg:hidden"
+            className="inline-flex items-center gap-2 border border-brand-border px-3 py-2 text-xs uppercase tracking-wider2 text-white/85 transition-colors hover:border-white/40 hover:text-white women:text-[#203532] women:hover:text-[#34554a] lg:hidden"
           >
             <SlidersHorizontal className="h-4 w-4" />
             Filters
           </button>
           <label className="relative block w-full sm:w-[300px]">
             <span className="sr-only">Search products</span>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted women:text-[#536760]" />
             <input
               id="catalog-search"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search products"
-              className="h-10 w-full border border-brand-border bg-transparent pl-10 pr-3 text-sm text-white placeholder-brand-muted outline-none transition-colors focus:border-brand-gold"
+              className="h-10 w-full border border-brand-border bg-transparent pl-10 pr-3 text-sm text-white placeholder-brand-muted outline-none transition-colors focus:border-brand-gold women:text-[#203532] women:placeholder:text-[#536760]"
             />
           </label>
         </div>
-        <div className="relative flex w-full items-center justify-between gap-2 text-xs uppercase tracking-wider2 text-brand-muted sm:w-auto sm:justify-start">
+        <div className="relative flex w-full items-center justify-between gap-2 text-xs uppercase tracking-wider2 text-brand-muted women:text-[#536760] sm:w-auto sm:justify-start">
           <span>Sort by</span>
           <div data-sort-dropdown="true" className="relative">
             <button
@@ -647,7 +654,7 @@ export default function CollectionView({
               aria-haspopup="listbox"
               aria-expanded={sortOpen}
               onClick={() => setSortOpen((prev) => !prev)}
-              className="flex w-[185px] items-center justify-between border border-brand-border bg-black px-4 py-2 text-left text-sm text-white transition-colors hover:border-white/60 sm:w-auto sm:min-w-[220px]"
+              className="flex w-[185px] items-center justify-between border border-brand-border bg-black px-4 py-2 text-left text-sm text-white transition-colors hover:border-white/60 women:bg-white women:text-[#203532] women:hover:border-[#536760] sm:w-auto sm:min-w-[220px]"
             >
               <span className="normal-case">
                 {sortOptions.find((option) => option.value === sort)?.label ??
@@ -661,7 +668,7 @@ export default function CollectionView({
             {sortOpen && (
               <div
                 role="listbox"
-                className="absolute right-0 z-20 mt-1 w-full border border-brand-border bg-brand-surface shadow-xl"
+                className="absolute right-0 z-20 mt-1 w-full border border-brand-border bg-brand-surface shadow-xl women:bg-white"
               >
                 {sortOptions.map((option) => (
                   <button
@@ -673,7 +680,7 @@ export default function CollectionView({
                       setSort(option.value);
                       setSortOpen(false);
                     }}
-                    className={`w-full px-4 py-2 text-left text-sm normal-case transition-colors ${
+                    className={`w-full px-4 py-2 text-left text-sm normal-case transition-colors women:text-[#203532] women:hover:bg-[#e6ece9] women:hover:text-[#203532] ${
                       sort === option.value
                         ? "bg-brand-gold/20 text-brand-gold"
                         : "text-white/90 hover:bg-white/10 hover:text-white"
@@ -696,15 +703,15 @@ export default function CollectionView({
             className="absolute inset-0 bg-black/70"
             onClick={() => setMobileFiltersOpen(false)}
           />
-          <div className="absolute inset-y-0 right-0 w-full max-w-xs overflow-y-auto border-l border-brand-border bg-brand-surface p-5 shadow-2xl">
+          <div className="absolute inset-y-0 right-0 w-full max-w-xs overflow-y-auto border-l border-brand-border bg-brand-surface p-5 shadow-2xl women:bg-[#f3f5f3]">
             <div className="mb-5 flex items-center justify-between border-b border-brand-border pb-3">
-              <h2 className="font-heading text-sm uppercase tracking-wider2 text-white">
+              <h2 className="font-heading text-sm uppercase tracking-wider2 text-white women:text-[#203532]">
                 Filters
               </h2>
               <button
                 type="button"
                 aria-label="Close filters"
-                className="inline-flex h-9 w-9 items-center justify-center border border-brand-border text-white/75 transition-colors hover:border-white/40 hover:text-white"
+                className="inline-flex h-9 w-9 items-center justify-center border border-brand-border text-white/75 transition-colors hover:border-white/40 hover:text-white women:text-[#203532] women:hover:text-[#34554a]"
                 onClick={() => setMobileFiltersOpen(false)}
               >
                 <X className="h-4 w-4" />
@@ -719,7 +726,7 @@ export default function CollectionView({
                 clearFilters();
                 setMobileFiltersOpen(false);
               }}
-              className="mt-6 w-full border border-brand-border px-4 py-2 text-xs uppercase tracking-wider2 text-white/80 transition-colors hover:border-white hover:text-white"
+              className="mt-6 w-full border border-brand-border px-4 py-2 text-xs uppercase tracking-wider2 text-white/80 transition-colors hover:border-white hover:text-white women:text-[#203532] women:hover:text-[#34554a]"
             >
               Clear filters
             </button>
@@ -733,14 +740,14 @@ export default function CollectionView({
           <button
             type="button"
             onClick={clearFilters}
-            className="mt-6 w-full border border-brand-border px-4 py-2 text-xs uppercase tracking-wider2 text-white/80 transition-colors hover:border-white hover:text-white"
+            className="mt-6 w-full border border-brand-border px-4 py-2 text-xs uppercase tracking-wider2 text-white/80 transition-colors hover:border-white hover:text-white women:text-[#203532] women:hover:text-[#34554a]"
           >
             Clear filters
           </button>
         </aside>
 
         <div>
-          <div className="mb-6 flex items-center justify-between border-b border-brand-border/60 pb-4 text-sm text-brand-muted">
+          <div className="mb-6 flex items-center justify-between border-b border-brand-border/60 pb-4 text-sm text-brand-muted women:text-[#536760]">
             <span>
               Showing {filtered.length === 0 ? 0 : start + 1}-
               {Math.min(start + PAGE_SIZE, filtered.length)} of{" "}
@@ -754,24 +761,30 @@ export default function CollectionView({
           {filtered.length === 0 ? (
             products.length === 0 ? (
               <div className="py-20 text-center">
-                <h2 className="font-heading text-xl uppercase tracking-wider2 text-white">
+                <h2 className="font-heading text-xl uppercase tracking-wider2 text-white women:text-[#203532]">
                   {emptyTitle ?? `${title} are coming soon`}
                 </h2>
-                <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-brand-muted">
+                <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-brand-muted women:text-[#536760]">
                   {emptyDescription ??
                     "We are curating this collection now. Explore bracelets and necklaces for the closest available edits."}
                 </p>
                 <div className="mt-8 flex flex-wrap justify-center gap-3">
-                  <Link href="/bracelets" className="btn-secondary">
+                  <Link
+                    href="/bracelets"
+                    className="btn-secondary women:border-[#203532] women:text-[#203532]"
+                  >
                     Browse bracelets
                   </Link>
-                  <Link href="/necklaces" className="btn-primary">
+                  <Link
+                    href="/necklaces"
+                    className="btn-primary women:border-[#203532] women:text-[#203532]"
+                  >
                     Browse necklaces
                   </Link>
                 </div>
               </div>
             ) : (
-              <p className="py-20 text-center text-sm text-brand-muted">
+              <p className="py-20 text-center text-sm text-brand-muted women:text-[#536760]">
                 No products match your search and filters.
               </p>
             )
@@ -793,7 +806,7 @@ export default function CollectionView({
                   type="button"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page === 1}
-                  className="border border-brand-border px-3 py-2 text-xs uppercase tracking-wider2 text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="border border-brand-border px-3 py-2 text-xs uppercase tracking-wider2 text-white disabled:cursor-not-allowed disabled:opacity-40 women:text-[#203532]"
                 >
                   Prev
                 </button>
@@ -802,12 +815,14 @@ export default function CollectionView({
                   return (
                     <div key={n} className="flex items-center gap-2">
                       {prev && n - prev > 1 && (
-                        <span className="px-1 text-brand-muted">…</span>
+                        <span className="px-1 text-brand-muted women:text-[#536760]">
+                          …
+                        </span>
                       )}
                       <button
                         type="button"
                         onClick={() => setPage(n)}
-                        className={`min-w-[36px] border px-3 py-2 text-xs ${
+                        className={`min-w-[36px] border px-3 py-2 text-xs women:text-[#203532] ${
                           n === page
                             ? "border-brand-gold text-brand-gold"
                             : "border-brand-border text-white"
@@ -822,7 +837,7 @@ export default function CollectionView({
                   type="button"
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page === totalPages}
-                  className="border border-brand-border px-3 py-2 text-xs uppercase tracking-wider2 text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="border border-brand-border px-3 py-2 text-xs uppercase tracking-wider2 text-white disabled:cursor-not-allowed disabled:opacity-40 women:text-[#203532]"
                 >
                   Next
                 </button>
@@ -837,10 +852,10 @@ export default function CollectionView({
           <div className="mx-auto grid max-w-5xl gap-10 md:grid-cols-2">
             {editorialSections.map((section) => (
               <article key={section.title}>
-                <h2 className="font-heading text-xl uppercase tracking-wider2 text-white">
+                <h2 className="font-heading text-xl uppercase tracking-wider2 text-white women:text-[#203532]">
                   {section.title}
                 </h2>
-                <div className="mt-4 space-y-3 text-sm leading-7 text-brand-muted">
+                <div className="mt-4 space-y-3 text-sm leading-7 text-brand-muted women:text-[#536760]">
                   {section.paragraphs.map((paragraph) => (
                     <p key={paragraph}>{paragraph}</p>
                   ))}
@@ -851,7 +866,7 @@ export default function CollectionView({
                       <Link
                         key={link.href}
                         href={link.href}
-                        className="text-xs uppercase tracking-wider2 text-brand-gold transition-colors hover:text-brand-gold-light"
+                        className="text-xs uppercase tracking-wider2 text-brand-gold transition-colors hover:text-brand-gold-light women:text-[#34554a] women:hover:text-[#203532]"
                       >
                         {link.label}
                       </Link>

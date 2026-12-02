@@ -1,4 +1,4 @@
-const DEFAULT_SITE_URL = "https://jqd.app";
+export const DEFAULT_SITE_URL = "https://jqd.app";
 
 function getSiteUrl() {
   const configuredUrl =

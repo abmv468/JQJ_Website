@@ -46,12 +46,12 @@ function LockedHero() {
             </p>
 
             <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <Link href="/new" className="btn-gold">
-                Shop new arrivals
+              <Link href="/women" className="btn-gold">
+                Shop women
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link href="/bracelets" className="btn-secondary">
-                Explore bracelets
+              <Link href="/men" className="btn-gold">
+                Shop men
               </Link>
             </div>
 
