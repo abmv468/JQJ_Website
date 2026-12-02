@@ -256,6 +256,26 @@ describe("admin product listing hide", () => {
     ).toBe(false);
   });
 
+  it("marks a replenished base product in stock again", async () => {
+    db.seed("products", []);
+    const rows = db.rowsOf("products");
+    const target = rows.find((row) => row.id === "prod-amethyst");
+    if (target) {
+      target.stock_count = 0;
+      target.in_stock = false;
+    }
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({ id: "prod-amethyst", stock_count: 5 }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst"),
+    ).toMatchObject({ stock_count: 5, in_stock: true });
+  });
+
   it("keeps a manual out-of-stock mark on the product tags", async () => {
     const response = await PUT(
       adminRequest("http://localhost:3000/api/admin/products", {

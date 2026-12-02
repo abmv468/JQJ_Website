@@ -6,7 +6,10 @@ import {
   type CatalogStatus,
 } from "@/lib/admin/catalog";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { isHiddenPaymentTestListing } from "@/lib/inventory";
+import {
+  isHiddenPaymentTestListing,
+  isManuallyUnavailable,
+} from "@/lib/inventory";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -330,8 +333,13 @@ export async function PUT(req: Request) {
           : [];
       patch.tags = tagsForStatus(currentTags, requestedStatus);
       patch.in_stock = requestedStatus === "out_of_stock" ? false : counted > 0;
-    } else if (stockFromVariants) {
-      patch.in_stock = stockFromVariants.stock_count > 0;
+    } else if (
+      (stockFromVariants || hasOwn(updates, "stock_count")) &&
+      !isManuallyUnavailable({
+        tags: Array.isArray(snapshot.tags) ? snapshot.tags : [],
+      })
+    ) {
+      patch.in_stock = counted > 0;
     } else if (hasOwn(updates, "in_stock")) {
       patch.in_stock = updates.in_stock !== false && counted > 0;
     }

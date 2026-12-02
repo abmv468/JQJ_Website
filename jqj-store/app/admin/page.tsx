@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import HeroManager from "@/components/admin/HeroManager";
@@ -468,6 +468,58 @@ export default function AdminPage() {
   const denyAccess = useCallback(() => {
     setIsAdmin(false);
   }, []);
+  const adminRootRef = useRef<HTMLDivElement>(null);
+  const leaveDialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const root = adminRootRef.current;
+    if (!root) return;
+    const blocked = Array.from(root.children).filter(
+      (child) => !child.classList.contains("modal-backdrop"),
+    );
+    if (!pendingTab) {
+      blocked.forEach((child) => child.removeAttribute("inert"));
+      return;
+    }
+    blocked.forEach((child) => child.setAttribute("inert", ""));
+    const restore =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const dialog = leaveDialogRef.current;
+    const focusable = () =>
+      Array.from(
+        dialog?.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((element) => !element.hasAttribute("disabled"));
+    dialog?.querySelector<HTMLElement>("[data-dialog-initial]")?.focus();
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPendingTab(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      blocked.forEach((child) => child.removeAttribute("inert"));
+      restore?.focus();
+    };
+  }, [pendingTab]);
 
   const revenue = sumOrderRevenue(orders);
   const listedProducts = visibleAdminProducts(products);
@@ -477,7 +529,7 @@ export default function AdminPage() {
     orders.find((order) => order.id === focusedOrderId) ?? null;
 
   return (
-    <div className="fade-in">
+    <div ref={adminRootRef} className="fade-in">
       <header className="admin-header">
         <a href="/" className="wordmark" aria-label={`${BRAND_EN} ${BRAND_ZH}`}>
           <span className="wordmark-en">{BRAND_EN}</span>
@@ -826,6 +878,7 @@ export default function AdminPage() {
       {pendingTab ? (
         <div className="modal-backdrop">
           <div
+            ref={leaveDialogRef}
             className="modal"
             role="dialog"
             aria-modal="true"
@@ -850,6 +903,7 @@ export default function AdminPage() {
                 type="button"
                 className="text-btn"
                 onClick={() => setPendingTab(null)}
+                data-dialog-initial="true"
               >
                 Keep editing
               </button>
