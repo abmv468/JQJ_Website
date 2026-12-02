@@ -67,7 +67,6 @@ export default function HeroManager({
         }
         if (!response.ok) {
           if (!cancelled) {
-            setHero({ ...DEFAULT_HERO });
             onToast(
               "err",
               await readError(response, "Could not load the hero."),
@@ -76,14 +75,9 @@ export default function HeroManager({
           return;
         }
         const payload = (await response.json()) as { hero?: HeroContent };
-        if (!cancelled) {
-          setHero(payload.hero ?? { ...DEFAULT_HERO });
-        }
+        if (!cancelled && payload.hero) setHero(payload.hero);
       } catch {
-        if (!cancelled) {
-          setHero({ ...DEFAULT_HERO });
-          onToast("err", "Could not load the hero.");
-        }
+        if (!cancelled) onToast("err", "Could not load the hero.");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -101,7 +95,8 @@ export default function HeroManager({
   }, [previewUrl]);
 
   function openEditor() {
-    const current = hero ?? DEFAULT_HERO;
+    if (loading || publishing || !hero) return;
+    const current = hero;
     setHeadline(current.headline);
     setCtaHref(current.ctaHref);
     setImageUrl(current.imageUrl);
@@ -190,10 +185,19 @@ export default function HeroManager({
   return (
     <div className="stack">
       <div className="view-actions">
-        <button type="button" className="btn-primary" onClick={openEditor}>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={openEditor}
+          disabled={loading || publishing || !hero}
+        >
           Update Hero
         </button>
       </div>
+
+      {!loading && !hero ? (
+        <p className="field-error">The hero could not be loaded.</p>
+      ) : null}
 
       {loading ? (
         <div className="hero-layout" aria-busy="true">
@@ -204,7 +208,7 @@ export default function HeroManager({
             <div className="skeleton skeleton-line" />
           </div>
         </div>
-      ) : (
+      ) : hero ? (
         <div className="hero-layout">
           <article className="hero-preview">
             <img src={shown.imageUrl} alt="" />
@@ -235,7 +239,7 @@ export default function HeroManager({
             </p>
           </div>
         </div>
-      )}
+      ) : null}
 
       {editing ? (
         <div className="panel stack">
