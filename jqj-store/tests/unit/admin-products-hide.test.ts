@@ -199,4 +199,121 @@ describe("admin product listing hide", () => {
       db.rowsOf("products").some((row) => row.id === "prod-amethyst"),
     ).toBe(true);
   });
+
+  it("lets a fulfilled order release its product", async () => {
+    db.seed("orders", [
+      {
+        id: "order-delivered",
+        status: "delivered",
+        total_amount: 10,
+        refunded_amount: 0,
+        inventory_reserved: true,
+      },
+    ]);
+    db.seed("order_items", [
+      {
+        id: "line-delivered",
+        order_id: "order-delivered",
+        product_id: "prod-amethyst",
+        quantity: 1,
+        price_at_purchase: 10,
+      },
+    ]);
+    const response = await DELETE(
+      adminRequest("http://localhost:3000/api/admin/products?id=prod-amethyst"),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      db.rowsOf("products").some((row) => row.id === "prod-amethyst"),
+    ).toBe(false);
+  });
+
+  it("keeps a manual out-of-stock mark on the product tags", async () => {
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({ id: "prod-amethyst", status: "out_of_stock" }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst"),
+    ).toMatchObject({
+      stock_count: 5,
+      tags: ["unavailable"],
+    });
+  });
+
+  it("does not replace a variant total with an independent parent count", async () => {
+    db.seed("product_variants", [
+      {
+        id: "var-1",
+        product_id: "prod-amethyst",
+        sku: "JQJ-AMETH-XV-S",
+        stock_count: 4,
+        size: "Small",
+        material: null,
+      },
+    ]);
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({
+          id: "prod-amethyst",
+          stock_count: 0,
+          status: "active",
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst"),
+    ).toMatchObject({ stock_count: 4, in_stock: true });
+  });
+
+  it("rejects removal of a held variant before deleting it", async () => {
+    db.seed("product_variants", [
+      {
+        id: "var-1",
+        product_id: "prod-amethyst",
+        sku: "JQJ-AMETH-XV-S",
+        stock_count: 2,
+        size: "Small",
+        material: null,
+      },
+    ]);
+    db.seed("orders", [
+      {
+        id: "order-open",
+        status: "pending",
+        total_amount: 10,
+        refunded_amount: 0,
+        inventory_reserved: true,
+      },
+    ]);
+    db.seed("order_items", [
+      {
+        id: "line-open",
+        order_id: "order-open",
+        product_id: "prod-amethyst",
+        variant_id: "var-1",
+        quantity: 1,
+        price_at_purchase: 10,
+      },
+    ]);
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({ id: "prod-amethyst", variants: [] }),
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(db.rowsOf("product_variants").map((row) => row.id)).toEqual([
+      "var-1",
+    ]);
+    expect(
+      db.rowsOf("order_items").find((row) => row.id === "line-open")
+        ?.variant_id,
+    ).toBe("var-1");
+  });
 });

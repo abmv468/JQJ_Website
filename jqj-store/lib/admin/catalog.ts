@@ -1,4 +1,7 @@
-import { isHiddenPaymentTestListing } from "@/lib/inventory";
+import {
+  isHiddenPaymentTestListing,
+  MANUAL_UNAVAILABLE_TAG,
+} from "@/lib/inventory";
 
 /** Low-stock alerts count items with fewer than this many units. */
 export const LOW_STOCK_BELOW = 5;
@@ -63,6 +66,9 @@ export function catalogStatus(product: CatalogLike): CatalogStatus {
   if (tags.some((tag) => tag.trim().toLowerCase() === DRAFT_TAG)) {
     return "draft";
   }
+  if (tags.some((tag) => tag.trim().toLowerCase() === MANUAL_UNAVAILABLE_TAG)) {
+    return "out_of_stock";
+  }
   const stock = Number(product.stock_count ?? 0);
   if (product.in_stock === false || !Number.isFinite(stock) || stock <= 0) {
     return "out_of_stock";
@@ -80,10 +86,12 @@ export function tagsForStatus(
   current: readonly string[] | null | undefined,
   status: CatalogStatus,
 ): string[] {
-  const tags = (current ?? []).filter(
-    (tag) => tag.trim().toLowerCase() !== DRAFT_TAG,
-  );
+  const tags = (current ?? []).filter((tag) => {
+    const normalized = tag.trim().toLowerCase();
+    return normalized !== DRAFT_TAG && normalized !== MANUAL_UNAVAILABLE_TAG;
+  });
   if (status === "draft") tags.push(DRAFT_TAG);
+  if (status === "out_of_stock") tags.push(MANUAL_UNAVAILABLE_TAG);
   return tags;
 }
 

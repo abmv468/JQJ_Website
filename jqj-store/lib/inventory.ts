@@ -42,6 +42,9 @@ export interface InventoryProduct {
   product_variants: InventoryVariant[] | null;
 }
 
+/** Survives inventory reserve/restore, which rewrite `in_stock` from quantity. */
+export const MANUAL_UNAVAILABLE_TAG = "unavailable";
+
 /** Draft rows, and rows marked out of stock while units remain, cannot be sold. */
 export function isDraftCatalogProduct(product: { tags?: string[] | null }) {
   return (product.tags ?? []).some(
@@ -49,11 +52,21 @@ export function isDraftCatalogProduct(product: { tags?: string[] | null }) {
   );
 }
 
+export function isManuallyUnavailable(product: { tags?: string[] | null }) {
+  return (product.tags ?? []).some(
+    (tag) => tag.trim().toLowerCase() === MANUAL_UNAVAILABLE_TAG,
+  );
+}
+
 export function isUnsellableCatalogProduct(product: {
   in_stock?: boolean | null;
   tags?: string[] | null;
 }) {
-  return product.in_stock === false || isDraftCatalogProduct(product);
+  return (
+    product.in_stock === false ||
+    isDraftCatalogProduct(product) ||
+    isManuallyUnavailable(product)
+  );
 }
 
 export interface ResolvedCheckoutItem {
@@ -148,7 +161,8 @@ export function validateCheckoutItems(
       !product ||
       isHiddenPaymentTestListing(slug) ||
       isHiddenPaymentTestListing(product.slug) ||
-      isDraftCatalogProduct(product)
+      isDraftCatalogProduct(product) ||
+      isManuallyUnavailable(product)
     ) {
       errors.push(`Product "${item.name}" is unavailable.`);
       continue;

@@ -209,7 +209,7 @@ export default function ProductCatalog({
   const dialogRef = useRef<HTMLDivElement>(null);
 
   function openDraft(next: ProductDraft | null) {
-    if (uploading) return;
+    if (uploading || saving) return;
     draftToken.current += 1;
     setFormError(null);
     setDraft(next);
@@ -317,6 +317,7 @@ export default function ProductCatalog({
       }))
       .filter((variant) => variant.sku);
 
+    const token = draftToken.current;
     setSaving(true);
     setFormError(null);
     try {
@@ -376,7 +377,7 @@ export default function ProductCatalog({
         return;
       }
       replaceProduct(body.product);
-      setDraft(null);
+      if (token === draftToken.current) setDraft(null);
       onToast("ok", draft.id ? "Product updated." : "Product created.");
     } finally {
       setSaving(false);
@@ -504,7 +505,7 @@ export default function ProductCatalog({
             type="button"
             className="btn-primary"
             onClick={() => openDraft(emptyDraft())}
-            disabled={uploading}
+            disabled={uploading || saving}
           >
             + Add New Product
           </button>
@@ -590,7 +591,7 @@ export default function ProductCatalog({
                             type="button"
                             className="text-btn"
                             onClick={() => openDraft(draftFromProduct(product))}
-                            disabled={uploading}
+                            disabled={uploading || saving}
                           >
                             Edit
                           </button>
@@ -961,7 +962,7 @@ export default function ProductCatalog({
                 type="button"
                 className="text-btn"
                 onClick={() => openDraft(null)}
-                disabled={uploading}
+                disabled={uploading || saving}
               >
                 Cancel
               </button>

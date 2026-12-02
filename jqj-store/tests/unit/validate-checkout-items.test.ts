@@ -75,6 +75,22 @@ describe("validateCheckoutItems", () => {
         ]),
       ).ok,
     ).toBe(false);
+    expect(
+      validateCheckoutItems(
+        [item()],
+        new Map([
+          [
+            product.slug,
+            {
+              ...product,
+              in_stock: true,
+              stock_count: 4,
+              tags: ["unavailable"],
+            },
+          ],
+        ]),
+      ).ok,
+    ).toBe(false);
   });
 
   it("accepts an in-stock product and ignores the client price", () => {

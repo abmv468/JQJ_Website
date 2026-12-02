@@ -13,6 +13,14 @@ export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
 
+const OPEN_HOLD_STATUSES = new Set([
+  "pending",
+  "processing",
+  "failed",
+  "failed_fulfillment",
+  "inventory_exception",
+]);
+
 const productSelect =
   "id, name, slug, description, sku, price, category_id, images, tags, in_stock, stock_count, low_stock_threshold, created_at, categories(name, slug), product_variants(id, size, material, sku, stock_count)";
 
@@ -80,11 +88,19 @@ async function heldOrderIds(
   if (!orderIds.length) return [];
   const { data: orders, error: orderError } = await supabase
     .from("orders")
-    .select("id, inventory_reserved")
+    .select("id, status, inventory_reserved")
     .in("id", orderIds);
   if (orderError) throw orderError;
   return (orders ?? [])
-    .filter((order) => order.inventory_reserved === true)
+    .filter(
+      (order) =>
+        order.inventory_reserved === true &&
+        OPEN_HOLD_STATUSES.has(
+          String(order.status ?? "")
+            .trim()
+            .toLowerCase(),
+        ),
+    )
     .map((order) => order.id);
 }
 
@@ -272,9 +288,11 @@ export async function PUT(req: Request) {
       (sum, variant) => sum + Math.max(0, Number(variant.stock_count || 0)),
       0,
     );
+    const variantsLeftUnchanged = parsedVariants === undefined;
+    const hasSavedVariants = Boolean(snapshot.product_variants?.length);
     const counted = stockFromVariants
       ? stockFromVariants.stock_count
-      : snapshot.product_variants?.length
+      : variantsLeftUnchanged && hasSavedVariants
         ? variantTotal
         : hasOwn(updates, "stock_count")
           ? Math.max(0, Number(updates.stock_count ?? 0))
@@ -293,7 +311,13 @@ export async function PUT(req: Request) {
       );
     }
     if (stockFromVariants) patch.stock_count = stockFromVariants.stock_count;
-    else if (hasOwn(updates, "stock_count")) {
+    else if (
+      variantsLeftUnchanged &&
+      hasSavedVariants &&
+      hasOwn(updates, "stock_count")
+    ) {
+      patch.stock_count = variantTotal;
+    } else if (hasOwn(updates, "stock_count")) {
       patch.stock_count = Math.max(0, Number(updates.stock_count ?? 0));
     }
     if (requestedStatus) {
@@ -310,6 +334,31 @@ export async function PUT(req: Request) {
       patch.in_stock = updates.in_stock !== false && counted > 0;
     }
 
+    if (parsedVariants) {
+      const existingIds = new Set(
+        (snapshot.product_variants ?? [])
+          .map((variant) => variant.id)
+          .filter((variantId): variantId is string => Boolean(variantId)),
+      );
+      const keptIds = new Set(
+        parsedVariants
+          .map((variant) => variant.id)
+          .filter((variantId): variantId is string => {
+            return typeof variantId === "string" && existingIds.has(variantId);
+          }),
+      );
+      for (const variantId of existingIds) {
+        if (keptIds.has(variantId)) continue;
+        if ((await heldOrderIds(supabase, "variant_id", variantId)).length) {
+          return NextResponse.json(
+            { error: "A variant held by an open order cannot be removed." },
+            { status: 409, headers: noStore },
+          );
+        }
+      }
+    }
+
+    const insertedVariantIds: string[] = [];
     try {
       if (Object.keys(patch).length) {
         const { error } = await supabase
@@ -341,19 +390,17 @@ export async function PUT(req: Request) {
               .eq("id", variant.id);
             if (error) throw error;
           } else {
-            const { error } = await supabase
+            const { data: inserted, error } = await supabase
               .from("product_variants")
-              .insert({ ...row, product_id: id });
+              .insert({ ...row, product_id: id })
+              .select("id")
+              .single();
             if (error) throw error;
+            if (inserted?.id) insertedVariantIds.push(inserted.id);
           }
         }
         for (const variantId of existingIds) {
           if (kept.has(variantId)) continue;
-          if ((await heldOrderIds(supabase, "variant_id", variantId)).length) {
-            throw new CatalogConflict(
-              "A variant held by an open order cannot be removed.",
-            );
-          }
           const { error } = await supabase
             .from("product_variants")
             .delete()
@@ -380,18 +427,23 @@ export async function PUT(req: Request) {
         .eq("id", id);
 
       if (parsedVariants) {
-        await supabase.from("product_variants").delete().eq("product_id", id);
-        if (snapshot.product_variants?.length) {
-          await supabase.from("product_variants").insert(
-            snapshot.product_variants.map((variant) => ({
-              id: variant.id,
-              product_id: id,
+        for (const variant of snapshot.product_variants ?? []) {
+          if (!variant.id) continue;
+          await supabase
+            .from("product_variants")
+            .update({
               size: variant.size,
               material: variant.material,
               sku: variant.sku,
               stock_count: variant.stock_count,
-            })),
-          );
+            })
+            .eq("id", variant.id);
+        }
+        if (insertedVariantIds.length) {
+          await supabase
+            .from("product_variants")
+            .delete()
+            .in("id", insertedVariantIds);
         }
       }
 
