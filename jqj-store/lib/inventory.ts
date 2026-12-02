@@ -38,7 +38,22 @@ export interface InventoryProduct {
   in_stock: boolean;
   low_stock_threshold: number | null;
   sku: string | null;
+  tags?: string[] | null;
   product_variants: InventoryVariant[] | null;
+}
+
+/** Draft rows, and rows marked out of stock while units remain, cannot be sold. */
+export function isDraftCatalogProduct(product: { tags?: string[] | null }) {
+  return (product.tags ?? []).some(
+    (tag) => tag.trim().toLowerCase() === "draft",
+  );
+}
+
+export function isUnsellableCatalogProduct(product: {
+  in_stock?: boolean | null;
+  tags?: string[] | null;
+}) {
+  return product.in_stock === false || isDraftCatalogProduct(product);
 }
 
 export interface ResolvedCheckoutItem {
@@ -103,7 +118,7 @@ export async function fetchInventoryBySlugs(
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, slug, name, price, stock_count, in_stock, low_stock_threshold, sku, product_variants(id, product_id, size, material, sku, stock_count)",
+      "id, slug, name, price, stock_count, in_stock, low_stock_threshold, sku, tags, product_variants(id, product_id, size, material, sku, stock_count)",
     )
     .in("slug", slugs);
 
@@ -132,7 +147,8 @@ export function validateCheckoutItems(
     if (
       !product ||
       isHiddenPaymentTestListing(slug) ||
-      isHiddenPaymentTestListing(product.slug)
+      isHiddenPaymentTestListing(product.slug) ||
+      isDraftCatalogProduct(product)
     ) {
       errors.push(`Product "${item.name}" is unavailable.`);
       continue;
@@ -151,6 +167,11 @@ export function validateCheckoutItems(
 
     if (quantity < 1) {
       errors.push(`Quantity for "${product.name}" must be at least 1.`);
+      continue;
+    }
+
+    if (product.in_stock === false && availableQuantity > 0) {
+      errors.push(`Product "${item.name}" is unavailable.`);
       continue;
     }
 

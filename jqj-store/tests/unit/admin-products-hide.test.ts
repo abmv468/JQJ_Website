@@ -99,4 +99,104 @@ describe("admin product listing hide", () => {
       true,
     );
   });
+
+  it("does not rewrite stock or variant ids on a metadata save", async () => {
+    db.seed("product_variants", [
+      {
+        id: "var-1",
+        product_id: "prod-amethyst",
+        sku: "JQJ-AMETH-XV-S",
+        stock_count: 4,
+        size: "Small",
+        material: null,
+      },
+    ]);
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({
+          id: "prod-amethyst",
+          name: "Amethyst Bracelet",
+          status: "active",
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst"),
+    ).toMatchObject({
+      name: "Amethyst Bracelet",
+      stock_count: 5,
+    });
+    expect(db.rowsOf("product_variants")[0]).toMatchObject({
+      id: "var-1",
+      stock_count: 4,
+    });
+  });
+
+  it("updates an existing variant in place", async () => {
+    db.seed("product_variants", [
+      {
+        id: "var-1",
+        product_id: "prod-amethyst",
+        sku: "JQJ-AMETH-XV-S",
+        stock_count: 2,
+        size: "Small",
+        material: null,
+      },
+    ]);
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({
+          id: "prod-amethyst",
+          status: "active",
+          variants: [
+            {
+              id: "var-1",
+              sku: "JQJ-AMETH-XV-S",
+              stock_count: 2,
+              size: "Small",
+              material: null,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(db.rowsOf("product_variants").map((row) => row.id)).toEqual([
+      "var-1",
+    ]);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst")?.in_stock,
+    ).toBe(true);
+  });
+
+  it("refuses to delete a product held by an open reservation", async () => {
+    db.seed("orders", [
+      {
+        id: "order-held",
+        status: "pending",
+        total_amount: 10,
+        refunded_amount: 0,
+        inventory_reserved: true,
+      },
+    ]);
+    db.seed("order_items", [
+      {
+        id: "line-1",
+        order_id: "order-held",
+        product_id: "prod-amethyst",
+        quantity: 1,
+        price_at_purchase: 10,
+      },
+    ]);
+    const response = await DELETE(
+      adminRequest("http://localhost:3000/api/admin/products?id=prod-amethyst"),
+    );
+    expect(response.status).toBe(409);
+    expect(
+      db.rowsOf("products").some((row) => row.id === "prod-amethyst"),
+    ).toBe(true);
+  });
 });

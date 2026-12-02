@@ -54,29 +54,38 @@ export default function HeroManager({
     let cancelled = false;
     async function load() {
       setLoading(true);
-      const headers = await getHeaders();
-      if (!headers) {
-        onDenied();
-        return;
-      }
-      const response = await fetch("/api/admin/hero", { headers });
-      if (response.status === 401 || response.status === 403) {
-        onDenied();
-        return;
-      }
-      if (!response.ok) {
+      try {
+        const headers = await getHeaders();
+        if (!headers) {
+          onDenied();
+          return;
+        }
+        const response = await fetch("/api/admin/hero", { headers });
+        if (response.status === 401 || response.status === 403) {
+          onDenied();
+          return;
+        }
+        if (!response.ok) {
+          if (!cancelled) {
+            setHero({ ...DEFAULT_HERO });
+            onToast(
+              "err",
+              await readError(response, "Could not load the hero."),
+            );
+          }
+          return;
+        }
+        const payload = (await response.json()) as { hero?: HeroContent };
+        if (!cancelled) {
+          setHero(payload.hero ?? { ...DEFAULT_HERO });
+        }
+      } catch {
         if (!cancelled) {
           setHero({ ...DEFAULT_HERO });
-          onToast("err", await readError(response, "Could not load the hero."));
+          onToast("err", "Could not load the hero.");
         }
-        setLoading(false);
-        return;
-      }
-      const payload = (await response.json()) as { hero?: HeroContent };
-      if (!cancelled) {
-        const next = payload.hero ?? { ...DEFAULT_HERO };
-        setHero(next);
-        setLoading(false);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
     void load();

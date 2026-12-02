@@ -714,6 +714,11 @@
   position: relative;
 }
 
+.jq-admin .file-btn:focus-within {
+  outline: 2px solid #e1c19d;
+  outline-offset: 3px;
+}
+
 .jq-admin .file-btn input {
   position: absolute;
   width: 1px;

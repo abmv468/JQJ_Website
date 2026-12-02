@@ -4,6 +4,7 @@ import { products } from "@/data/products";
 import {
   fetchInventoryBySlugs,
   isHiddenPaymentTestListing,
+  isUnsellableCatalogProduct,
   type CheckoutItemInput,
   type InventoryProduct,
   validateCheckoutItems,
@@ -69,6 +70,29 @@ export async function GET(req: Request) {
   const product = inventory.get(slug);
   if (!product || isHiddenPaymentTestListing(product.slug)) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  }
+
+  if (isUnsellableCatalogProduct(product)) {
+    return NextResponse.json({
+      product: {
+        id: product.id,
+        slug: product.slug,
+        sku: product.sku,
+        lowStockThreshold: product.low_stock_threshold ?? 5,
+        inStock: false,
+        stockCount: 0,
+        hasVariants: Boolean(product.product_variants?.length),
+        variants:
+          product.product_variants?.map((variant) => ({
+            id: variant.id,
+            size: variant.size,
+            material: variant.material,
+            sku: variant.sku,
+            stockCount: 0,
+            inStock: false,
+          })) ?? [],
+      },
+    });
   }
 
   const stock = getStockState({

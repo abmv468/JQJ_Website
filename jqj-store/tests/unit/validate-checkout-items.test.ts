@@ -59,6 +59,24 @@ function item(overrides: Partial<CheckoutItemInput> = {}): CheckoutItemInput {
 }
 
 describe("validateCheckoutItems", () => {
+  it("refuses a draft or an explicit out-of-stock row even when units remain", () => {
+    const inventory = new Map([
+      [
+        product.slug,
+        { ...product, tags: ["draft"], in_stock: true, stock_count: 4 },
+      ],
+    ]);
+    expect(validateCheckoutItems([item()], inventory).ok).toBe(false);
+    expect(
+      validateCheckoutItems(
+        [item()],
+        new Map([
+          [product.slug, { ...product, in_stock: false, stock_count: 4 }],
+        ]),
+      ).ok,
+    ).toBe(false);
+  });
+
   it("accepts an in-stock product and ignores the client price", () => {
     const inventory = new Map([[product.slug, product]]);
     const result = validateCheckoutItems(

@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { readCatalogWrite, slugifyProductTitle } from "@/lib/admin/catalog";
+import {
+  readCatalogWrite,
+  slugifyProductTitle,
+  tagsForStatus,
+  type CatalogStatus,
+} from "@/lib/admin/catalog";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { isHiddenPaymentTestListing } from "@/lib/inventory";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -43,6 +48,44 @@ async function uniqueSlug(
     if (!data) return candidate;
   }
   throw new Error("Could not choose a unique product slug");
+}
+
+class CatalogConflict extends Error {}
+
+function hasOwn(value: object, key: string) {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function isCatalogStatus(value: string): value is CatalogStatus {
+  return value === "active" || value === "draft" || value === "out_of_stock";
+}
+
+async function heldOrderIds(
+  supabase: ReturnType<typeof createAdminClient>,
+  column: "product_id" | "variant_id",
+  id: string,
+) {
+  const { data, error } = await supabase
+    .from("order_items")
+    .select("order_id")
+    .eq(column, id);
+  if (error) throw error;
+  const orderIds = [
+    ...new Set(
+      (data ?? [])
+        .map((row) => row.order_id)
+        .filter((orderId): orderId is string => typeof orderId === "string"),
+    ),
+  ];
+  if (!orderIds.length) return [];
+  const { data: orders, error: orderError } = await supabase
+    .from("orders")
+    .select("id, inventory_reserved")
+    .in("id", orderIds);
+  if (orderError) throw orderError;
+  return (orders ?? [])
+    .filter((order) => order.inventory_reserved === true)
+    .map((order) => order.id);
 }
 
 function deriveStockFromVariants(variants?: VariantPayload[]) {
@@ -119,6 +162,11 @@ export async function POST(req: Request) {
     const slug = await uniqueSlug(supabase, requestedSlug);
     const stockFromVariants = deriveStockFromVariants(variants);
     const stockCount = Math.max(0, Number(body.stock_count ?? 0));
+    const requestedStatus =
+      typeof body.status === "string" && isCatalogStatus(body.status)
+        ? body.status
+        : "active";
+    const total = stockFromVariants?.stock_count ?? stockCount;
     const payload = {
       name: catalog.value.name,
       slug,
@@ -130,14 +178,10 @@ export async function POST(req: Request) {
       price: catalog.value.price,
       category_id: catalog.value.category_id ?? null,
       images: catalog.value.images ?? [],
-      tags: catalog.value.tags ?? [],
-      stock_count: stockFromVariants?.stock_count ?? stockCount,
+      tags: tagsForStatus(catalog.value.tags ?? [], requestedStatus),
+      stock_count: total,
       low_stock_threshold: Math.max(0, Number(body.low_stock_threshold ?? 5)),
-      in_stock:
-        body.in_stock === false
-          ? false
-          : (stockFromVariants?.in_stock ??
-            (Boolean(body.in_stock) && stockCount > 0)),
+      in_stock: requestedStatus === "out_of_stock" ? false : total > 0,
     };
 
     const { data, error } = await supabase
@@ -208,23 +252,15 @@ export async function PUT(req: Request) {
       ? (variants as VariantPayload[])
       : undefined;
     const stockFromVariants = deriveStockFromVariants(parsedVariants);
-    const inventoryUpdates = {
-      sku:
-        typeof updates.sku === "string"
-          ? updates.sku || null
-          : (updates.sku ?? null),
-      stock_count: Math.max(0, Number(updates.stock_count ?? 0)),
-      low_stock_threshold: Math.max(
-        0,
-        Number(updates.low_stock_threshold ?? 5),
-      ),
-      in_stock: Boolean(updates.in_stock),
-    };
+    const requestedStatus =
+      typeof updates.status === "string" && isCatalogStatus(updates.status)
+        ? updates.status
+        : null;
 
     const { data: snapshot, error: snapshotError } = await supabase
       .from("products")
       .select(
-        "slug, name, description, price, category_id, images, tags, sku, stock_count, low_stock_threshold, in_stock, product_variants(size, material, sku, stock_count)",
+        "slug, name, description, price, category_id, images, tags, sku, stock_count, low_stock_threshold, in_stock, product_variants(id, size, material, sku, stock_count)",
       )
       .eq("id", id)
       .single();
@@ -232,42 +268,97 @@ export async function PUT(req: Request) {
     if (isHiddenPaymentTestListing(snapshot.slug))
       return hiddenProductResponse();
 
+    const variantTotal = (snapshot.product_variants ?? []).reduce(
+      (sum, variant) => sum + Math.max(0, Number(variant.stock_count || 0)),
+      0,
+    );
+    const counted = stockFromVariants
+      ? stockFromVariants.stock_count
+      : snapshot.product_variants?.length
+        ? variantTotal
+        : hasOwn(updates, "stock_count")
+          ? Math.max(0, Number(updates.stock_count ?? 0))
+          : Number(snapshot.stock_count || 0);
+    const patch: Record<string, unknown> = { ...catalog.value };
+    if (hasOwn(updates, "sku")) {
+      patch.sku =
+        typeof updates.sku === "string" && updates.sku.trim()
+          ? updates.sku.trim()
+          : null;
+    }
+    if (hasOwn(updates, "low_stock_threshold")) {
+      patch.low_stock_threshold = Math.max(
+        0,
+        Number(updates.low_stock_threshold ?? 5),
+      );
+    }
+    if (stockFromVariants) patch.stock_count = stockFromVariants.stock_count;
+    else if (hasOwn(updates, "stock_count")) {
+      patch.stock_count = Math.max(0, Number(updates.stock_count ?? 0));
+    }
+    if (requestedStatus) {
+      const currentTags = Array.isArray(updates.tags)
+        ? updates.tags.filter((tag): tag is string => typeof tag === "string")
+        : Array.isArray(snapshot.tags)
+          ? snapshot.tags
+          : [];
+      patch.tags = tagsForStatus(currentTags, requestedStatus);
+      patch.in_stock = requestedStatus === "out_of_stock" ? false : counted > 0;
+    } else if (stockFromVariants) {
+      patch.in_stock = stockFromVariants.stock_count > 0;
+    } else if (hasOwn(updates, "in_stock")) {
+      patch.in_stock = updates.in_stock !== false && counted > 0;
+    }
+
     try {
-      const { error } = await supabase
-        .from("products")
-        .update({
-          ...inventoryUpdates,
-          ...catalog.value,
-          ...(stockFromVariants
-            ? { stock_count: stockFromVariants.stock_count }
-            : {}),
-          in_stock:
-            updates.in_stock === false
-              ? false
-              : (stockFromVariants?.in_stock ?? Boolean(updates.in_stock)),
-        })
-        .eq("id", id);
-      if (error) throw error;
+      if (Object.keys(patch).length) {
+        const { error } = await supabase
+          .from("products")
+          .update(patch)
+          .eq("id", id);
+        if (error) throw error;
+      }
 
       if (parsedVariants) {
-        const { error: deleteError } = await supabase
-          .from("product_variants")
-          .delete()
-          .eq("product_id", id);
-        if (deleteError) throw deleteError;
-
-        if (parsedVariants.length) {
-          const preparedVariants = parsedVariants.map((variant) => ({
-            product_id: id,
+        const existingIds = new Set(
+          (snapshot.product_variants ?? [])
+            .map((variant) => variant.id)
+            .filter((variantId): variantId is string => Boolean(variantId)),
+        );
+        const kept = new Set<string>();
+        for (const variant of parsedVariants) {
+          const row = {
             size: variant.size || null,
             material: variant.material || null,
             sku: variant.sku,
             stock_count: Math.max(0, Number(variant.stock_count || 0)),
-          }));
-          const { error: insertError } = await supabase
+          };
+          if (variant.id && existingIds.has(variant.id)) {
+            kept.add(variant.id);
+            const { error } = await supabase
+              .from("product_variants")
+              .update(row)
+              .eq("id", variant.id);
+            if (error) throw error;
+          } else {
+            const { error } = await supabase
+              .from("product_variants")
+              .insert({ ...row, product_id: id });
+            if (error) throw error;
+          }
+        }
+        for (const variantId of existingIds) {
+          if (kept.has(variantId)) continue;
+          if ((await heldOrderIds(supabase, "variant_id", variantId)).length) {
+            throw new CatalogConflict(
+              "A variant held by an open order cannot be removed.",
+            );
+          }
+          const { error } = await supabase
             .from("product_variants")
-            .insert(preparedVariants);
-          if (insertError) throw insertError;
+            .delete()
+            .eq("id", variantId);
+          if (error) throw error;
         }
       }
     } catch (mutationError) {
@@ -293,6 +384,7 @@ export async function PUT(req: Request) {
         if (snapshot.product_variants?.length) {
           await supabase.from("product_variants").insert(
             snapshot.product_variants.map((variant) => ({
+              id: variant.id,
               product_id: id,
               size: variant.size,
               material: variant.material,
@@ -315,11 +407,12 @@ export async function PUT(req: Request) {
     if (isHiddenPaymentTestListing(data.slug)) return hiddenProductResponse();
     return NextResponse.json({ product: data }, { headers: noStore });
   } catch (err) {
+    const status = err instanceof CatalogConflict ? 409 : 500;
     return NextResponse.json(
       {
         error: err instanceof Error ? err.message : "Failed to update product",
       },
-      { status: 500 },
+      { status, headers: noStore },
     );
   }
 }
@@ -341,6 +434,14 @@ export async function DELETE(req: Request) {
     if (existingError) throw existingError;
     if (!existing || isHiddenPaymentTestListing(existing.slug)) {
       return hiddenProductResponse();
+    }
+    if ((await heldOrderIds(supabase, "product_id", id)).length) {
+      return NextResponse.json(
+        {
+          error: "This product is held by an open order and cannot be deleted.",
+        },
+        { status: 409, headers: noStore },
+      );
     }
     const { error } = await supabase.from("products").delete().eq("id", id);
     if (error) throw error;

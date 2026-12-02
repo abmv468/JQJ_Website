@@ -2,17 +2,17 @@
 
 /* eslint-disable @next/next/no-img-element -- previews include blob uploads and files written after build */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clientImageRejection } from "@/lib/admin/media";
 import {
   catalogStatus,
   catalogStatusLabel,
   filterCatalogProducts,
-  inStockForStatus,
   tagsForStatus,
   type AdminCatalogProduct,
   type AdminCategory,
   type CatalogStatus,
+  type CatalogVariant,
 } from "@/lib/admin/catalog";
 import { formatPrice } from "@/lib/utils";
 
@@ -22,6 +22,7 @@ type HeadersFn = (
 
 type VariantDraft = {
   key: string;
+  persisted: boolean;
   size: string;
   material: string;
   sku: string;
@@ -48,6 +49,25 @@ let variantSeq = 0;
 function nextKey() {
   variantSeq += 1;
   return `variant-${variantSeq}`;
+}
+
+function variantsMatch(
+  draft: VariantDraft[],
+  existing: CatalogVariant[] | null | undefined,
+) {
+  const rows = existing ?? [];
+  if (draft.length !== rows.length) return false;
+  return draft.every((variant, index) => {
+    const row = rows[index];
+    return (
+      variant.persisted &&
+      variant.key === row.id &&
+      variant.size === (row.size ?? "") &&
+      variant.material === (row.material ?? "") &&
+      variant.sku === row.sku &&
+      Number(variant.stock_count) === Number(row.stock_count)
+    );
+  });
 }
 
 function emptyDraft(): ProductDraft {
@@ -82,6 +102,7 @@ function draftFromProduct(product: AdminCatalogProduct): ProductDraft {
     tags: [...(product.tags ?? [])],
     variants: (product.product_variants ?? []).map((variant) => ({
       key: variant.id,
+      persisted: true,
       size: variant.size ?? "",
       material: variant.material ?? "",
       sku: variant.sku,
@@ -110,7 +131,11 @@ export default function ProductCatalog({
   categories: AdminCategory[];
   loading: boolean;
   getHeaders: HeadersFn;
-  onProducts: (products: AdminCatalogProduct[]) => void;
+  onProducts: (
+    update:
+      | AdminCatalogProduct[]
+      | ((current: AdminCatalogProduct[]) => AdminCatalogProduct[]),
+  ) => void;
   onToast: (tone: "ok" | "err", message: string) => void;
   onDenied: () => void;
 }) {
@@ -130,29 +155,78 @@ export default function ProductCatalog({
   const [statusSavingId, setStatusSavingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!deleteTarget && !gallery) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      setDeleteTarget(null);
-      setGallery(null);
+    const content = contentRef.current;
+    const open = Boolean(deleteTarget || gallery);
+    if (content) {
+      if (open) content.setAttribute("inert", "");
+      else content.removeAttribute("inert");
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (!open) return;
+    const restore =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const dialog = dialogRef.current;
+    const focusable = () =>
+      Array.from(
+        dialog?.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((element) => !element.hasAttribute("disabled"));
+    dialog?.querySelector<HTMLElement>("[data-dialog-initial]")?.focus();
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDeleteTarget(null);
+        setGallery(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      content?.removeAttribute("inert");
+      restore?.focus();
+    };
   }, [deleteTarget, gallery]);
 
   const visible = filterCatalogProducts(products, { search, category, status });
 
+  const draftToken = useRef(0);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  function openDraft(next: ProductDraft | null) {
+    if (uploading) return;
+    draftToken.current += 1;
+    setFormError(null);
+    setDraft(next);
+  }
+
   function replaceProduct(product: AdminCatalogProduct) {
-    const exists = products.some((entry) => entry.id === product.id);
-    onProducts(
-      exists
-        ? products.map((entry) => (entry.id === product.id ? product : entry))
-        : [product, ...products],
+    onProducts((current) =>
+      current.some((entry) => entry.id === product.id)
+        ? current.map((entry) => (entry.id === product.id ? product : entry))
+        : [product, ...current],
     );
   }
 
   async function uploadFiles(files: File[]) {
     if (!files.length || !draft) return;
+    const token = draftToken.current;
+    const draftId = draft.id;
     setUploading(true);
     try {
       const headers = await getHeaders();
@@ -188,9 +262,9 @@ export default function ProductCatalog({
         const payload = (await response.json()) as { url?: string };
         if (payload.url) added.push(payload.url);
       }
-      if (added.length) {
+      if (added.length && token === draftToken.current) {
         setDraft((current) =>
-          current
+          current && current.id === draftId
             ? { ...current, images: [...current.images, ...added] }
             : current,
         );
@@ -218,7 +292,7 @@ export default function ProductCatalog({
   }
 
   async function saveDraft() {
-    if (!draft) return;
+    if (!draft || uploading) return;
     const name = draft.name.trim();
     const price = Number(draft.price);
     if (!name) {
@@ -230,8 +304,12 @@ export default function ProductCatalog({
       return;
     }
     const stock = Math.max(0, Number(draft.stock_count || 0));
+    const original = draft.id
+      ? products.find((product) => product.id === draft.id)
+      : undefined;
     const variants = draft.variants
       .map((variant) => ({
+        id: variant.persisted ? variant.key : undefined,
         size: variant.size || null,
         material: variant.material || null,
         sku: variant.sku.trim(),
@@ -247,20 +325,35 @@ export default function ProductCatalog({
         onDenied();
         return;
       }
-      const payload = {
+      const payload: Record<string, unknown> = {
         id: draft.id,
         name,
         description: draft.description,
         price,
         category_id: draft.category_id || null,
-        stock_count: stock,
-        low_stock_threshold: Number(draft.low_stock_threshold || 5),
-        sku: draft.sku,
-        in_stock: inStockForStatus(draft.status, stock),
         images: draft.images,
+        status: draft.status,
         tags: tagsForStatus(draft.tags, draft.status),
-        variants,
       };
+      if (!original || draft.sku !== (original.sku ?? "")) {
+        payload.sku = draft.sku;
+      }
+      if (!original || stock !== Number(original.stock_count ?? 0)) {
+        payload.stock_count = stock;
+      }
+      if (
+        !original ||
+        Number(draft.low_stock_threshold || 5) !==
+          Number(original.low_stock_threshold ?? 5)
+      ) {
+        payload.low_stock_threshold = Number(draft.low_stock_threshold || 5);
+      }
+      if (
+        !original ||
+        !variantsMatch(draft.variants, original.product_variants)
+      ) {
+        payload.variants = variants;
+      }
       const response = await fetch("/api/admin/products", {
         method: draft.id ? "PUT" : "POST",
         headers,
@@ -306,11 +399,7 @@ export default function ProductCatalog({
         headers,
         body: JSON.stringify({
           id: product.id,
-          sku: product.sku,
-          stock_count: product.stock_count,
-          low_stock_threshold: product.low_stock_threshold,
-          in_stock: inStockForStatus(next, Number(product.stock_count || 0)),
-          tags: tagsForStatus(product.tags, next),
+          status: next,
         }),
       });
       if (response.status === 401 || response.status === 403) {
@@ -360,7 +449,9 @@ export default function ProductCatalog({
         );
         return;
       }
-      onProducts(products.filter((product) => product.id !== target.id));
+      onProducts((current) =>
+        current.filter((product) => product.id !== target.id),
+      );
       if (draft?.id === target.id) setDraft(null);
       setDeleteTarget(null);
       onToast("ok", "Product deleted.");
@@ -371,511 +462,519 @@ export default function ProductCatalog({
 
   return (
     <div className="stack">
-      <div className="catalog-toolbar">
-        <label className="field">
-          <span>Search</span>
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Product name"
-          />
-        </label>
-        <label className="field">
-          <span>Category</span>
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
+      <div ref={contentRef} className="stack">
+        <div className="catalog-toolbar">
+          <label className="field">
+            <span>Search</span>
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Product name"
+            />
+          </label>
+          <label className="field">
+            <span>Category</span>
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              <option value="all">All categories</option>
+              {categories.map((entry) => (
+                <option key={entry.id} value={entry.slug}>
+                  {entry.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Status</span>
+            <select
+              value={status}
+              onChange={(event) =>
+                setStatus(event.target.value as CatalogStatus | "all")
+              }
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="draft">Draft</option>
+              <option value="out_of_stock">Out of Stock</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => openDraft(emptyDraft())}
+            disabled={uploading}
           >
-            <option value="all">All categories</option>
-            {categories.map((entry) => (
-              <option key={entry.id} value={entry.slug}>
-                {entry.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Status</span>
-          <select
-            value={status}
-            onChange={(event) =>
-              setStatus(event.target.value as CatalogStatus | "all")
-            }
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="draft">Draft</option>
-            <option value="out_of_stock">Out of Stock</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            setFormError(null);
-            setDraft(emptyDraft());
-          }}
-        >
-          + Add New Product
-        </button>
-      </div>
+            + Add New Product
+          </button>
+        </div>
 
-      <div className="table-wrap">
-        <table className="catalog-table">
-          <thead>
-            <tr>
-              <th>Image</th>
-              <th>Name</th>
-              <th>Price</th>
-              <th>Stock</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && products.length === 0 ? (
-              Array.from({ length: 4 }, (_, index) => (
-                <tr key={`skeleton-${index}`}>
-                  <td colSpan={6}>
-                    <div className="skeleton skeleton-line" />
-                  </td>
-                </tr>
-              ))
-            ) : visible.length === 0 ? (
+        <div className="table-wrap">
+          <table className="catalog-table">
+            <thead>
               <tr>
-                <td colSpan={6} className="empty">
-                  No products match.
-                </td>
+                <th>Image</th>
+                <th>Name</th>
+                <th>Price</th>
+                <th>Stock</th>
+                <th>Status</th>
+                <th>Action</th>
               </tr>
-            ) : (
-              visible.map((product) => {
-                const thumb = product.images?.[0];
-                const current = catalogStatus(product);
-                return (
-                  <tr key={product.id}>
-                    <td>
-                      <button
-                        type="button"
-                        className="thumb-btn"
-                        onClick={() => setGallery(product)}
-                        aria-label={`View images for ${product.name}`}
-                      >
-                        {thumb ? (
-                          <img src={thumb} alt="" />
-                        ) : (
-                          <span className="thumb-empty">No image</span>
-                        )}
-                      </button>
-                    </td>
-                    <td>
-                      <p>{product.name}</p>
-                      <p className="quiet">
-                        {product.categories?.name ?? "\u2014"}
-                      </p>
-                    </td>
-                    <td className="gold">
-                      {formatPrice(Number(product.price))}
-                    </td>
-                    <td>{product.stock_count}</td>
-                    <td>
-                      <select
-                        aria-label={`Status for ${product.name}`}
-                        value={current}
-                        disabled={statusSavingId === product.id}
-                        onChange={(event) =>
-                          void changeStatus(
-                            product,
-                            event.target.value as CatalogStatus,
-                          )
-                        }
-                      >
-                        <option value="active">Active</option>
-                        <option value="draft">Draft</option>
-                        <option value="out_of_stock">Out of Stock</option>
-                      </select>
-                    </td>
-                    <td>
-                      <div className="actions">
-                        <button
-                          type="button"
-                          className="text-btn"
-                          onClick={() => {
-                            setFormError(null);
-                            setDraft(draftFromProduct(product));
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="text-btn"
-                          onClick={() => setDeleteTarget(product)}
-                        >
-                          Delete
-                        </button>
-                      </div>
+            </thead>
+            <tbody>
+              {loading && products.length === 0 ? (
+                Array.from({ length: 4 }, (_, index) => (
+                  <tr key={`skeleton-${index}`}>
+                    <td colSpan={6}>
+                      <div className="skeleton skeleton-line" />
                     </td>
                   </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                ))
+              ) : visible.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No products match.
+                  </td>
+                </tr>
+              ) : (
+                visible.map((product) => {
+                  const thumb = product.images?.[0];
+                  const current = catalogStatus(product);
+                  return (
+                    <tr key={product.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className="thumb-btn"
+                          onClick={() => setGallery(product)}
+                          aria-label={`View images for ${product.name}`}
+                        >
+                          {thumb ? (
+                            <img src={thumb} alt="" />
+                          ) : (
+                            <span className="thumb-empty">No image</span>
+                          )}
+                        </button>
+                      </td>
+                      <td>
+                        <p>{product.name}</p>
+                        <p className="quiet">
+                          {product.categories?.name ?? "\u2014"}
+                        </p>
+                      </td>
+                      <td className="gold">
+                        {formatPrice(Number(product.price))}
+                      </td>
+                      <td>{product.stock_count}</td>
+                      <td>
+                        <select
+                          aria-label={`Status for ${product.name}`}
+                          value={current}
+                          disabled={statusSavingId === product.id}
+                          onChange={(event) =>
+                            void changeStatus(
+                              product,
+                              event.target.value as CatalogStatus,
+                            )
+                          }
+                        >
+                          <option value="active">Active</option>
+                          <option value="draft">Draft</option>
+                          <option value="out_of_stock">Out of Stock</option>
+                        </select>
+                      </td>
+                      <td>
+                        <div className="actions">
+                          <button
+                            type="button"
+                            className="text-btn"
+                            onClick={() => openDraft(draftFromProduct(product))}
+                            disabled={uploading}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="text-btn"
+                            onClick={() => setDeleteTarget(product)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {draft ? (
-        <form
-          className="panel stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void saveDraft();
-          }}
-        >
-          <h2 className="section-label">
-            {draft.id ? "Edit product" : "New product"}
-          </h2>
-          <div className="form-grid two">
-            <label className="field">
-              <span>Title</span>
-              <input
-                value={draft.name}
-                onChange={(event) =>
-                  setDraft({ ...draft, name: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className="field">
-              <span>Price</span>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={draft.price}
-                onChange={(event) =>
-                  setDraft({ ...draft, price: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className="field field-span">
-              <span>Description</span>
-              <textarea
-                rows={4}
-                value={draft.description}
-                onChange={(event) =>
-                  setDraft({ ...draft, description: event.target.value })
-                }
-              />
-            </label>
-            <label className="field">
-              <span>Category</span>
-              <select
-                value={draft.category_id}
-                onChange={(event) =>
-                  setDraft({ ...draft, category_id: event.target.value })
-                }
-              >
-                <option value="">Uncategorized</option>
-                {categories.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Stock quantity</span>
-              <input
-                type="number"
-                min={0}
-                value={draft.stock_count}
-                onChange={(event) =>
-                  setDraft({ ...draft, stock_count: event.target.value })
-                }
-              />
-            </label>
-            <label className="field">
-              <span>Visibility status</span>
-              <select
-                value={draft.status}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    status: event.target.value as CatalogStatus,
-                  })
-                }
-              >
-                <option value="active">Active</option>
-                <option value="draft">Draft</option>
-                <option value="out_of_stock">Out of Stock</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>SKU</span>
-              <input
-                value={draft.sku}
-                onChange={(event) =>
-                  setDraft({ ...draft, sku: event.target.value })
-                }
-              />
-            </label>
-          </div>
-
-          <div>
-            <h3 className="section-label">Images</h3>
-            <div
-              className={`dropzone${dragOver ? " is-over" : ""}`}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragOver(false);
-                void uploadFiles(Array.from(event.dataTransfer.files ?? []));
-              }}
-            >
-              <p>Drop images to upload. JPG, PNG, or WebP. 5MB each.</p>
-              <label className="text-btn file-btn">
-                Choose images
+        {draft ? (
+          <form
+            className="panel stack"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveDraft();
+            }}
+          >
+            <h2 className="section-label">
+              {draft.id ? "Edit product" : "New product"}
+            </h2>
+            <div className="form-grid two">
+              <label className="field">
+                <span>Title</span>
                 <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  onChange={(event) => {
-                    void uploadFiles(Array.from(event.target.files ?? []));
-                    event.target.value = "";
-                  }}
+                  value={draft.name}
+                  onChange={(event) =>
+                    setDraft({ ...draft, name: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Price</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={draft.price}
+                  onChange={(event) =>
+                    setDraft({ ...draft, price: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="field field-span">
+                <span>Description</span>
+                <textarea
+                  rows={4}
+                  value={draft.description}
+                  onChange={(event) =>
+                    setDraft({ ...draft, description: event.target.value })
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Category</span>
+                <select
+                  value={draft.category_id}
+                  onChange={(event) =>
+                    setDraft({ ...draft, category_id: event.target.value })
+                  }
+                >
+                  <option value="">Uncategorized</option>
+                  {categories.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Stock quantity</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.stock_count}
+                  onChange={(event) =>
+                    setDraft({ ...draft, stock_count: event.target.value })
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Visibility status</span>
+                <select
+                  value={draft.status}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      status: event.target.value as CatalogStatus,
+                    })
+                  }
+                >
+                  <option value="active">Active</option>
+                  <option value="draft">Draft</option>
+                  <option value="out_of_stock">Out of Stock</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>SKU</span>
+                <input
+                  value={draft.sku}
+                  onChange={(event) =>
+                    setDraft({ ...draft, sku: event.target.value })
+                  }
                 />
               </label>
             </div>
-            {uploading ? (
-              <div className="image-row" aria-busy="true">
-                <div className="skeleton thumb-skeleton" />
-                <div className="skeleton thumb-skeleton" />
-              </div>
-            ) : null}
-            <ul className="image-row">
-              {draft.images.map((image, index) => (
-                <li
-                  key={`${image}-${index}`}
-                  draggable
-                  onDragStart={() => setDragIndex(index)}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={() => {
-                    if (dragIndex == null) return;
-                    moveImage(dragIndex, index);
-                    setDragIndex(null);
-                  }}
-                >
-                  <img src={image} alt="" />
-                  {index === 0 ? (
-                    <span className="primary-flag">Primary</span>
-                  ) : null}
-                  <div className="actions">
-                    {index > 0 ? (
-                      <button
-                        type="button"
-                        className="text-btn"
-                        onClick={() => moveImage(index, 0)}
-                      >
-                        Set as primary
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => moveImage(index, index - 1)}
-                      disabled={index === 0}
-                    >
-                      Earlier
-                    </button>
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => moveImage(index, index + 1)}
-                      disabled={index === draft.images.length - 1}
-                    >
-                      Later
-                    </button>
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          images: draft.images.filter(
-                            (_, imageIndex) => imageIndex !== index,
-                          ),
-                        })
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
 
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Size</th>
-                  <th>Material</th>
-                  <th>SKU</th>
-                  <th>Stock</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {draft.variants.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="empty">
-                      No variants.
-                    </td>
-                  </tr>
-                ) : (
-                  draft.variants.map((variant, index) => (
-                    <tr key={variant.key}>
-                      <td>
-                        <input
-                          aria-label="Size"
-                          value={variant.size}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              variants: draft.variants.map(
-                                (entry, entryIndex) =>
-                                  entryIndex === index
-                                    ? { ...entry, size: event.target.value }
-                                    : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          aria-label="Material"
-                          value={variant.material}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              variants: draft.variants.map(
-                                (entry, entryIndex) =>
-                                  entryIndex === index
-                                    ? { ...entry, material: event.target.value }
-                                    : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          aria-label="SKU"
-                          value={variant.sku}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              variants: draft.variants.map(
-                                (entry, entryIndex) =>
-                                  entryIndex === index
-                                    ? { ...entry, sku: event.target.value }
-                                    : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          aria-label="Stock"
-                          type="number"
-                          min={0}
-                          value={variant.stock_count}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              variants: draft.variants.map(
-                                (entry, entryIndex) =>
-                                  entryIndex === index
-                                    ? {
-                                        ...entry,
-                                        stock_count: event.target.value,
-                                      }
-                                    : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
+            <div>
+              <h3 className="section-label">Images</h3>
+              <div
+                className={`dropzone${dragOver ? " is-over" : ""}`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragOver(false);
+                  void uploadFiles(Array.from(event.dataTransfer.files ?? []));
+                }}
+              >
+                <p>Drop images to upload. JPG, PNG, or WebP. 5MB each.</p>
+                <label className="text-btn file-btn">
+                  Choose images
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    onChange={(event) => {
+                      void uploadFiles(Array.from(event.target.files ?? []));
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+              {uploading ? (
+                <div className="image-row" aria-busy="true">
+                  <div className="skeleton thumb-skeleton" />
+                  <div className="skeleton thumb-skeleton" />
+                </div>
+              ) : null}
+              <ul className="image-row">
+                {draft.images.map((image, index) => (
+                  <li
+                    key={`${image}-${index}`}
+                    draggable
+                    onDragStart={() => setDragIndex(index)}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => {
+                      if (dragIndex == null) return;
+                      moveImage(dragIndex, index);
+                      setDragIndex(null);
+                    }}
+                  >
+                    <img src={image} alt="" />
+                    {index === 0 ? (
+                      <span className="primary-flag">Primary</span>
+                    ) : null}
+                    <div className="actions">
+                      {index > 0 ? (
                         <button
                           type="button"
                           className="text-btn"
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              variants: draft.variants.filter(
-                                (_, entryIndex) => entryIndex !== index,
-                              ),
-                            })
-                          }
+                          onClick={() => moveImage(index, 0)}
                         >
-                          Remove
+                          Set as primary
                         </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => moveImage(index, index - 1)}
+                        disabled={index === 0}
+                      >
+                        Earlier
+                      </button>
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => moveImage(index, index + 1)}
+                        disabled={index === draft.images.length - 1}
+                      >
+                        Later
+                      </button>
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            images: draft.images.filter(
+                              (_, imageIndex) => imageIndex !== index,
+                            ),
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Size</th>
+                    <th>Material</th>
+                    <th>SKU</th>
+                    <th>Stock</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.variants.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="empty">
+                        No variants.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className="actions">
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() =>
-                setDraft({
-                  ...draft,
-                  variants: [
-                    ...draft.variants,
-                    {
-                      key: nextKey(),
-                      size: "",
-                      material: "",
-                      sku: "",
-                      stock_count: "0",
-                    },
-                  ],
-                })
-              }
-            >
-              Add variant
-            </button>
-            <button type="submit" className="btn-primary" disabled={saving}>
-              {saving ? "Saving" : "Save"}
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => setDraft(null)}
-            >
-              Cancel
-            </button>
-          </div>
-          {formError ? <p className="field-error">{formError}</p> : null}
-        </form>
-      ) : null}
+                  ) : (
+                    draft.variants.map((variant, index) => (
+                      <tr key={variant.key}>
+                        <td>
+                          <input
+                            aria-label="Size"
+                            value={variant.size}
+                            onChange={(event) =>
+                              setDraft({
+                                ...draft,
+                                variants: draft.variants.map(
+                                  (entry, entryIndex) =>
+                                    entryIndex === index
+                                      ? { ...entry, size: event.target.value }
+                                      : entry,
+                                ),
+                              })
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            aria-label="Material"
+                            value={variant.material}
+                            onChange={(event) =>
+                              setDraft({
+                                ...draft,
+                                variants: draft.variants.map(
+                                  (entry, entryIndex) =>
+                                    entryIndex === index
+                                      ? {
+                                          ...entry,
+                                          material: event.target.value,
+                                        }
+                                      : entry,
+                                ),
+                              })
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            aria-label="SKU"
+                            value={variant.sku}
+                            onChange={(event) =>
+                              setDraft({
+                                ...draft,
+                                variants: draft.variants.map(
+                                  (entry, entryIndex) =>
+                                    entryIndex === index
+                                      ? { ...entry, sku: event.target.value }
+                                      : entry,
+                                ),
+                              })
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            aria-label="Stock"
+                            type="number"
+                            min={0}
+                            value={variant.stock_count}
+                            onChange={(event) =>
+                              setDraft({
+                                ...draft,
+                                variants: draft.variants.map(
+                                  (entry, entryIndex) =>
+                                    entryIndex === index
+                                      ? {
+                                          ...entry,
+                                          stock_count: event.target.value,
+                                        }
+                                      : entry,
+                                ),
+                              })
+                            }
+                          />
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="text-btn"
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                variants: draft.variants.filter(
+                                  (_, entryIndex) => entryIndex !== index,
+                                ),
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() =>
+                  setDraft({
+                    ...draft,
+                    variants: [
+                      ...draft.variants,
+                      {
+                        key: nextKey(),
+                        persisted: false,
+                        size: "",
+                        material: "",
+                        sku: "",
+                        stock_count: "0",
+                      },
+                    ],
+                  })
+                }
+              >
+                Add variant
+              </button>
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={saving || uploading}
+              >
+                {saving ? "Saving" : "Save"}
+              </button>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => openDraft(null)}
+                disabled={uploading}
+              >
+                Cancel
+              </button>
+            </div>
+            {formError ? <p className="field-error">{formError}</p> : null}
+          </form>
+        ) : null}
+      </div>
 
       {deleteTarget ? (
         <div className="modal-backdrop">
           <div
+            ref={dialogRef}
             className="modal"
             role="dialog"
             aria-modal="true"
@@ -898,7 +997,7 @@ export default function ProductCatalog({
                 type="button"
                 className="text-btn"
                 onClick={() => setDeleteTarget(null)}
-                autoFocus
+                data-dialog-initial="true"
               >
                 Keep
               </button>
@@ -910,6 +1009,7 @@ export default function ProductCatalog({
       {gallery ? (
         <div className="modal-backdrop" onClick={() => setGallery(null)}>
           <div
+            ref={dialogRef}
             className="modal"
             role="dialog"
             aria-modal="true"
@@ -923,6 +1023,7 @@ export default function ProductCatalog({
               <button
                 type="button"
                 className="text-btn"
+                data-dialog-initial="true"
                 onClick={() => setGallery(null)}
               >
                 Close
