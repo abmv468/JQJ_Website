@@ -8,6 +8,7 @@ import { convertCurrencyToUsd, normalizeCurrency } from "@/lib/currency";
 import { computeShippingUsd } from "@/lib/shipping";
 import {
   fetchInventoryBySlugs,
+  reservedOrderLines,
   restoreStockForOrder,
   reserveStockForOrder,
   validateCheckoutItems,
@@ -464,27 +465,25 @@ export async function POST(req: Request) {
     let stockReserved = false;
 
     try {
+      const orderLines = reservedOrderLines(
+        validation.resolved,
+        (line) => line.item.price,
+      );
       if (!claimResult.inventoryReserved) {
-        await reserveStockForOrder(supabase, orderId!, validation.resolved);
-        stockReserved = true;
-      }
-
-      if (validation.resolved.length) {
-        const { error: itemError } = await supabase.from("order_items").insert(
-          validation.resolved.map((line) => ({
-            order_id: orderId!,
-            product_id: line.product.id,
-            variant_id: line.variant?.id ?? null,
-            product_name: line.product.name,
-            sku: line.variant?.sku ?? line.product.sku,
-            variant_size: line.variant?.size ?? line.item.size ?? null,
-            variant_material:
-              line.variant?.material ?? line.item.material ?? null,
-            quantity: line.requestedQuantity,
-            price_at_purchase: line.item.price,
-          })),
+        const reservation = await reserveStockForOrder(
+          supabase,
+          orderId!,
+          validation.resolved,
+          orderLines,
         );
-        if (itemError) throw itemError;
+        stockReserved = !reservation.alreadyReserved;
+      } else if (orderLines.length) {
+        await reserveStockForOrder(
+          supabase,
+          orderId!,
+          validation.resolved,
+          orderLines,
+        );
       }
     } catch (persistError) {
       let restoreError: unknown = null;

@@ -75,6 +75,14 @@ describe("POST /api/checkout/cod", () => {
     expect(order.total_amount).toBe(
       (order.subtotal_amount as number) + (order.shipping_amount as number),
     );
+    expect(db.rowsOf("order_items")).toEqual([
+      expect.objectContaining({
+        order_id: order.id,
+        product_id: "prod-amethyst",
+        quantity: 2,
+        price_at_purchase: 100,
+      }),
+    ]);
     expect(
       db
         .rowsOf("order_items")
@@ -121,7 +129,7 @@ describe("POST /api/checkout/cod", () => {
     expect(db.rowsOf("products")[0].stock_count).toBe(5);
   });
 
-  it("restores stock and removes the order when line items cannot be saved", async () => {
+  it("rolls the reservation back when line items cannot be saved", async () => {
     db.failWhen = (table, op) =>
       table === "order_items" && op === "insert"
         ? dbError("insert failed", "XX000")
@@ -137,10 +145,11 @@ describe("POST /api/checkout/cod", () => {
 
     expect(response.status).toBe(500);
     expect(db.rowsOf("orders")).toHaveLength(0);
+    expect(db.rowsOf("order_items")).toHaveLength(0);
     expect(db.rowsOf("products")[0].stock_count).toBe(5);
     expect(
       db.rpcCalls.filter((call) => call.fn === "restore_order_inventory"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(fetch).not.toHaveBeenCalled();
   });
 

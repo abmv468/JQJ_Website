@@ -7,6 +7,7 @@ import { normalizeCurrency, type SupportedCurrency } from "@/lib/currency";
 import { computeShippingUsd } from "@/lib/shipping";
 import {
   fetchInventoryBySlugs,
+  reservedOrderLines,
   reserveStockForOrder,
   restoreStockForOrder,
   validateCheckoutItems,
@@ -383,32 +384,22 @@ export async function POST(req: Request) {
     if (existingItemsCountError) throw existingItemsCountError;
 
     if ((existingItemsCount ?? 0) === 0) {
-      await reserveStockForOrder(supabase, orderId, resolvedItems);
-      reservedStock = true;
-
-      const { error: insertItemsError } = await supabase
-        .from("order_items")
-        .insert(
-          resolvedItems.map((line) => ({
-            order_id: orderId,
-            product_id: line.product.id,
-            variant_id: line.variant?.id ?? null,
-            product_name: line.product.name,
-            sku: line.variant?.sku ?? line.product.sku,
-            variant_size: line.variant?.size ?? line.item.size ?? null,
-            variant_material:
-              line.variant?.material ?? line.item.material ?? null,
-            quantity: line.requestedQuantity,
-            price_at_purchase: line.product.price,
-            line_item_meta: {
-              product_slug: line.product.slug,
-              cart_item_id: line.item.id ?? line.product.id,
-              size: line.variant?.size ?? line.item.size ?? null,
-              material: line.variant?.material ?? line.item.material ?? null,
-            },
-          })),
-        );
-      if (insertItemsError) throw insertItemsError;
+      const reservation = await reserveStockForOrder(
+        supabase,
+        orderId,
+        resolvedItems,
+        reservedOrderLines(
+          resolvedItems,
+          (line) => line.product.price,
+          (line) => ({
+            product_slug: line.product.slug,
+            cart_item_id: line.item.id ?? line.product.id,
+            size: line.variant?.size ?? line.item.size ?? null,
+            material: line.variant?.material ?? line.item.material ?? null,
+          }),
+        ),
+      );
+      reservedStock = !reservation.alreadyReserved;
     }
 
     const intent = await createAirwallexPaymentIntent({

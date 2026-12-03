@@ -7,6 +7,7 @@ import { sendOrderEmails } from "@/lib/email";
 import { normalizeCurrency } from "@/lib/currency";
 import {
   fetchInventoryBySlugs,
+  reservedOrderLines,
   restoreStockForOrder,
   reserveStockForOrder,
   validateCheckoutItems,
@@ -160,6 +161,10 @@ export async function POST(req: Request) {
     let orderId: string | null = existing?.id ?? null;
     let reusedIncompleteOrder = Boolean(orderId);
     let stockReserved = false;
+    const orderLines = reservedOrderLines(
+      validation.resolved,
+      (line) => line.product.price,
+    );
 
     const claimOrder = async (targetOrderId: string) => {
       const { data: currentOrder, error: currentOrderError } = await supabase
@@ -256,8 +261,20 @@ export async function POST(req: Request) {
           );
         }
         if (!claimResult.inventoryReserved) {
-          await reserveStockForOrder(supabase, orderId, validation.resolved);
-          stockReserved = true;
+          const reservation = await reserveStockForOrder(
+            supabase,
+            orderId,
+            validation.resolved,
+            orderLines,
+          );
+          stockReserved = !reservation.alreadyReserved;
+        } else if (orderLines.length) {
+          await reserveStockForOrder(
+            supabase,
+            orderId,
+            validation.resolved,
+            orderLines,
+          );
         }
       } else {
         const { data: order, error } = await supabase
@@ -321,26 +338,22 @@ export async function POST(req: Request) {
           );
         }
         if (!claimResult.inventoryReserved) {
-          await reserveStockForOrder(supabase, orderId, validation.resolved);
-          stockReserved = true;
+          const reservation = await reserveStockForOrder(
+            supabase,
+            orderId,
+            validation.resolved,
+            orderLines,
+          );
+          stockReserved = !reservation.alreadyReserved;
+        } else if (orderLines.length) {
+          await reserveStockForOrder(
+            supabase,
+            orderId,
+            validation.resolved,
+            orderLines,
+          );
         }
       }
-
-      const { error: itemError } = await supabase.from("order_items").insert(
-        validation.resolved.map((line) => ({
-          order_id: orderId,
-          product_id: line.product.id,
-          variant_id: line.variant?.id ?? null,
-          product_name: line.product.name,
-          sku: line.variant?.sku ?? line.product.sku,
-          variant_size: line.variant?.size ?? line.item.size ?? null,
-          variant_material:
-            line.variant?.material ?? line.item.material ?? null,
-          quantity: line.requestedQuantity,
-          price_at_purchase: line.product.price,
-        })),
-      );
-      if (itemError) throw itemError;
     } catch (persistError) {
       let restoreError: unknown = null;
       if (stockReserved) {

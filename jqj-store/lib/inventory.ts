@@ -38,7 +38,35 @@ export interface InventoryProduct {
   in_stock: boolean;
   low_stock_threshold: number | null;
   sku: string | null;
+  tags?: string[] | null;
   product_variants: InventoryVariant[] | null;
+}
+
+/** Survives inventory reserve/restore, which rewrite `in_stock` from quantity. */
+export const MANUAL_UNAVAILABLE_TAG = "unavailable";
+
+/** Draft rows, and rows marked out of stock while units remain, cannot be sold. */
+export function isDraftCatalogProduct(product: { tags?: string[] | null }) {
+  return (product.tags ?? []).some(
+    (tag) => tag.trim().toLowerCase() === "draft",
+  );
+}
+
+export function isManuallyUnavailable(product: { tags?: string[] | null }) {
+  return (product.tags ?? []).some(
+    (tag) => tag.trim().toLowerCase() === MANUAL_UNAVAILABLE_TAG,
+  );
+}
+
+export function isUnsellableCatalogProduct(product: {
+  in_stock?: boolean | null;
+  tags?: string[] | null;
+}) {
+  return (
+    product.in_stock === false ||
+    isDraftCatalogProduct(product) ||
+    isManuallyUnavailable(product)
+  );
 }
 
 export interface ResolvedCheckoutItem {
@@ -103,7 +131,7 @@ export async function fetchInventoryBySlugs(
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, slug, name, price, stock_count, in_stock, low_stock_threshold, sku, product_variants(id, product_id, size, material, sku, stock_count)",
+      "id, slug, name, price, stock_count, in_stock, low_stock_threshold, sku, tags, product_variants(id, product_id, size, material, sku, stock_count)",
     )
     .in("slug", slugs);
 
@@ -132,7 +160,9 @@ export function validateCheckoutItems(
     if (
       !product ||
       isHiddenPaymentTestListing(slug) ||
-      isHiddenPaymentTestListing(product.slug)
+      isHiddenPaymentTestListing(product.slug) ||
+      isDraftCatalogProduct(product) ||
+      isManuallyUnavailable(product)
     ) {
       errors.push(`Product "${item.name}" is unavailable.`);
       continue;
@@ -151,6 +181,11 @@ export function validateCheckoutItems(
 
     if (quantity < 1) {
       errors.push(`Quantity for "${product.name}" must be at least 1.`);
+      continue;
+    }
+
+    if (product.in_stock === false && availableQuantity > 0) {
+      errors.push(`Product "${item.name}" is unavailable.`);
       continue;
     }
 
@@ -249,6 +284,36 @@ function buildReservations(resolvedItems: ResolvedCheckoutItem[]) {
   return Array.from(aggregate.values());
 }
 
+export interface ReservedOrderLine {
+  product_id: string;
+  variant_id: string | null;
+  product_name: string;
+  sku: string | null;
+  variant_size: string | null;
+  variant_material: string | null;
+  quantity: number;
+  price_at_purchase: number;
+  line_item_meta?: Record<string, Json> | null;
+}
+
+export function reservedOrderLines(
+  resolvedItems: ResolvedCheckoutItem[],
+  priceFor: (line: ResolvedCheckoutItem) => number,
+  metaFor?: (line: ResolvedCheckoutItem) => Record<string, Json> | null,
+): ReservedOrderLine[] {
+  return resolvedItems.map((line) => ({
+    product_id: line.product.id,
+    variant_id: line.variant?.id ?? null,
+    product_name: line.product.name,
+    sku: line.variant?.sku ?? line.product.sku,
+    variant_size: line.variant?.size ?? line.item.size ?? null,
+    variant_material: line.variant?.material ?? line.item.material ?? null,
+    quantity: line.requestedQuantity,
+    price_at_purchase: priceFor(line),
+    ...(metaFor ? { line_item_meta: metaFor(line) } : {}),
+  }));
+}
+
 export async function reserveOrderInventory(
   supabase: SupabaseClient,
   orderId: string,
@@ -257,11 +322,19 @@ export async function reserveOrderInventory(
     variant_id: string | null;
     quantity: number;
   }>,
+  lines?: readonly ReservedOrderLine[] | null,
 ) {
-  const { data, error } = await supabase.rpc("reserve_order_inventory", {
+  const args: {
+    p_order_id: string;
+    order_items: Json;
+    p_lines?: Json;
+  } = {
     p_order_id: orderId,
     order_items: reservations as unknown as Json,
-  });
+  };
+  if (lines) args.p_lines = lines as unknown as Json;
+
+  const { data, error } = await supabase.rpc("reserve_order_inventory", args);
   if (error) throw error;
 
   const result = (data ?? []) as {
@@ -273,17 +346,20 @@ export async function reserveOrderInventory(
   if (failed) {
     throw new Error(failed.message || "Inventory reservation failed");
   }
+  return { alreadyReserved: Boolean(result[0]?.already_reserved) };
 }
 
 export async function reserveStockForOrder(
   supabase: SupabaseClient,
   orderId: string,
   resolvedItems: ResolvedCheckoutItem[],
+  lines?: readonly ReservedOrderLine[] | null,
 ) {
-  await reserveOrderInventory(
+  return reserveOrderInventory(
     supabase,
     orderId,
     buildReservations(resolvedItems),
+    lines,
   );
 }
 

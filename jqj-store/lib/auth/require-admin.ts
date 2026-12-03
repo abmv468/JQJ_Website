@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { isAdminRole, readAdminRoleEmail } from "@/lib/auth/admin-role";
 
 export async function requireAdmin(req: Request) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const adminEmail = readAdminRoleEmail();
 
   if (!adminEmail || !supabaseUrl || !supabaseAnonKey) {
     return NextResponse.json(
@@ -44,7 +45,7 @@ export async function requireAdmin(req: Request) {
     );
   }
 
-  if (data.user.email.toLowerCase() !== adminEmail) {
+  if (!isAdminRole(data.user.email, adminEmail)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
