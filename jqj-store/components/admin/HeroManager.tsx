@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- previews include blob uploads and files written after build */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clientImageRejection } from "@/lib/admin/media";
 import {
   DEFAULT_HERO,
@@ -52,9 +52,16 @@ export default function HeroManager({
   const [publishing, setPublishing] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
 
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
+
   useEffect(() => {
     onDirtyChange?.(editing);
   }, [editing, onDirtyChange]);
+
+  useEffect(() => {
+    return () => onDirtyChangeRef.current?.(false);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

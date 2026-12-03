@@ -10,6 +10,7 @@ import {
   isLowStockAlert,
   readCatalogWrite,
   slugifyProductTitle,
+  moduleDirtyAfterLeave,
   tagsForStatus,
   visibleAdminProducts,
 } from "@/lib/admin/catalog";
@@ -313,6 +314,12 @@ describe("hero publish validation", () => {
         modified: true,
       }),
     ).toBe("confirm");
+    expect(
+      moduleDirtyAfterLeave({ hero: true, products: true }, "products"),
+    ).toEqual({ hero: true, products: false });
+    expect(
+      moduleDirtyAfterLeave({ hero: true, products: false }, "hero"),
+    ).toEqual({ hero: false, products: false });
     expect(
       productDraftIsModified({ ...draft, name: "Bracelet renamed" }, product),
     ).toBe(true);

@@ -116,6 +116,13 @@ export function countLowStockAlerts(products: readonly CatalogLike[]): number {
   ).length;
 }
 
+export function moduleDirtyAfterLeave<
+  T extends { hero: boolean; products: boolean },
+>(dirty: T, tab: string): T {
+  if (tab !== "hero" && tab !== "products") return dirty;
+  return { ...dirty, [tab]: false };
+}
+
 export function countPendingOrders(
   orders: readonly { status?: string | null }[],
 ): number {

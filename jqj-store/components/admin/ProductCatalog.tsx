@@ -264,9 +264,16 @@ export default function ProductCatalog({
   const contentRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
+
   useEffect(() => {
     onDirtyChange?.(draft !== null);
   }, [draft, onDirtyChange]);
+
+  useEffect(() => {
+    return () => onDirtyChangeRef.current?.(false);
+  }, []);
 
   function openDraft(next: ProductDraft | null) {
     if (uploading || saving) return;

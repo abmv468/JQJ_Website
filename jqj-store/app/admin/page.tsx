@@ -9,6 +9,7 @@ import {
   countLowStockAlerts,
   countPendingOrders,
   isLowStockAlert,
+  moduleDirtyAfterLeave,
   visibleAdminProducts,
   type AdminCatalogProduct,
   type AdminCategory,
@@ -903,6 +904,11 @@ export default function AdminPage() {
                 type="button"
                 className="btn-primary"
                 onClick={() => {
+                  if (tab === "hero" || tab === "products") {
+                    setModuleDirty((current) =>
+                      moduleDirtyAfterLeave(current, tab),
+                    );
+                  }
                   setTab(pendingTab);
                   setPendingTab(null);
                 }}
