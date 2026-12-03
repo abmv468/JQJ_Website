@@ -503,6 +503,23 @@ begin
     end if;
   end if;
 
+  if p_patch ? 'catalog_status' then
+    update products
+    set tags = coalesce(
+      (
+        select array_agg(tag)
+        from unnest(coalesce(tags, array[]::text[])) as tag
+        where lower(btrim(tag)) not in ('draft', 'unavailable')
+      ),
+      array[]::text[]
+    ) || case p_patch ->> 'catalog_status'
+      when 'draft' then array['draft']
+      when 'out_of_stock' then array['unavailable']
+      else array[]::text[]
+    end
+    where id = p_product_id;
+  end if;
+
   select tags, stock_count
   into next_tags, current_stock
   from products

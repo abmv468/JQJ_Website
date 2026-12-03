@@ -528,6 +528,17 @@ export class MemoryDb {
           if (patch.legacy_in_stock === false) tags.push("unavailable");
           product.tags = tags;
         }
+        if (typeof patch.catalog_status === "string") {
+          const tags = (Array.isArray(product.tags) ? product.tags : []).filter(
+            (tag) => {
+              const normalized = String(tag).trim().toLowerCase();
+              return normalized !== "draft" && normalized !== "unavailable";
+            },
+          );
+          if (patch.catalog_status === "draft") tags.push("draft");
+          if (patch.catalog_status === "out_of_stock") tags.push("unavailable");
+          product.tags = tags;
+        }
         if (variants) {
           const existing = (this.rows.product_variants ?? []).filter(
             (row) => row.product_id === id,

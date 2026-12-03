@@ -292,12 +292,8 @@ export async function PUT(req: Request) {
       patch.reconcile_variant_stock = true;
     }
     if (requestedStatus) {
-      const currentTags = Array.isArray(updates.tags)
-        ? updates.tags.filter((tag): tag is string => typeof tag === "string")
-        : Array.isArray(snapshot.tags)
-          ? snapshot.tags
-          : [];
-      patch.tags = tagsForStatus(currentTags, requestedStatus);
+      delete patch.tags;
+      patch.catalog_status = requestedStatus;
       patch.in_stock = requestedStatus !== "out_of_stock";
     } else if (hasOwn(updates, "in_stock")) {
       patch.legacy_in_stock = updates.in_stock !== false;

@@ -328,6 +328,31 @@ describe("admin product listing hide", () => {
     });
   });
 
+  it("applies a status change to the locked tags and keeps tags added since the snapshot", async () => {
+    db.rowsOf("products")
+      .filter((row) => row.id === "prod-amethyst")
+      .forEach((row) => {
+        row.tags = ["limited", "seasonal", "draft"];
+      });
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({
+          id: "prod-amethyst",
+          status: "active",
+          tags: ["limited"],
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    const save = db.rpcCalls.find((call) => call.fn === "save_catalog_product");
+    expect(save?.args.p_patch).not.toHaveProperty("tags");
+    expect(save?.args.p_patch).toMatchObject({ catalog_status: "active" });
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst")?.tags,
+    ).toEqual(["limited", "seasonal"]);
+  });
+
   it("does not replace a variant total with an independent parent count", async () => {
     db.seed("product_variants", [
       {
