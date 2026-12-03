@@ -194,7 +194,10 @@ describe("storefront header nav marble", () => {
     );
     expect(headerBar).not.toContain("bg-black/");
     expect(headerBar).not.toContain("backdrop-blur");
-    expect(header).toContain('className="absolute inset-0 bg-black/72"');
+    const drawer = source("components/layout/StoreNavDrawer.tsx");
+    expect(drawer).toContain(
+      'className="store-nav-overlay absolute inset-0 bg-black/55"',
+    );
   });
 
   it("replaces only the storefront header mark and keeps it an open inlay", () => {
@@ -214,18 +217,23 @@ describe("storefront header nav marble", () => {
   });
 
   it("leaves announcement copy, routes, and hairlines in place", () => {
-    expect(announcement).toContain("bg-black/80");
+    expect(announcement).toContain("bg-[#1c1c1c]");
     expect(announcement).toContain("border-b border-white/8");
+    expect(announcement).toContain("text-center");
+    expect(announcement).not.toContain("uppercase");
+    expect(announcement).not.toContain("sticky");
     expect(announcement).not.toContain("marble");
     expect(announcement).not.toContain("monogram-jq");
-    expect(announcement).toContain("Free worldwide shipping on orders over");
     expect(announcement).toContain(
+      "Free worldwide shipping on orders over ${formatFromUsd(FREE_SHIPPING_THRESHOLD_USD)}.",
+    );
+    expect(announcement).not.toContain(
       "Premium natural gemstones, selected for character",
     );
     expect(announcement).not.toContain(
       "Handcrafted with premium natural gemstones",
     );
-    expect(announcement).toContain("Free resizing for new customers");
+    expect(announcement).not.toContain("Free resizing for new customers");
 
     expect(header).toContain("from-transparent via-white/30 to-transparent");
     expect(header).toContain("border-white/6");

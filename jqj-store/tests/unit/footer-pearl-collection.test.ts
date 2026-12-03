@@ -12,8 +12,9 @@ const root = path.resolve(
 const FOOTER_LINE = "Natural stone pieces designed for everyday ritual.";
 const OLD_FOOTER_LINE =
   "Hand-finished natural stone pieces designed for everyday ritual.";
-const ANNOUNCEMENT_LINES = [
-  "Free worldwide shipping on orders over",
+const ANNOUNCEMENT_LINE =
+  "Free worldwide shipping on orders over ${formatFromUsd(FREE_SHIPPING_THRESHOLD_USD)}.";
+const RETIRED_ANNOUNCEMENT_LINES = [
   "Premium natural gemstones, selected for character",
   "Free resizing for new customers",
 ] as const;
@@ -56,10 +57,11 @@ describe("WEB-026 footer and Pearl Collection wording", () => {
     expect(collections).not.toContain("Pearl Collective");
   });
 
-  it("keeps the locked announcement lines, including the gemstone replacement", () => {
+  it("keeps the single free-shipping announcement", () => {
     const announcement = source("components/layout/AnnouncementBar.tsx");
-    for (const line of ANNOUNCEMENT_LINES) {
-      expect(announcement).toContain(line);
+    expect(announcement).toContain(ANNOUNCEMENT_LINE);
+    for (const line of RETIRED_ANNOUNCEMENT_LINES) {
+      expect(announcement).not.toContain(line);
     }
   });
 
