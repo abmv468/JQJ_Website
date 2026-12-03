@@ -36,6 +36,41 @@ function readyOrder(db: MemoryDb, id = "order-1") {
 }
 
 describe("inventory reserve and restore", () => {
+  it("keeps a manual out-of-stock product unsellable after stock is restored", async () => {
+    const db = createCheckoutDb();
+    const product = db.rowsOf("products")[0];
+    product.tags = ["unavailable"];
+    product.in_stock = false;
+    product.stock_count = 4;
+    db.seed("orders", [
+      {
+        id: "order-manual",
+        status: "pending",
+        inventory_reserved: true,
+        total_amount: 100,
+        refunded_amount: 0,
+      },
+    ]);
+    await db.rpc("restore_order_inventory", {
+      p_order_id: "order-manual",
+      order_items: [
+        { product_id: "prod-amethyst", variant_id: null, quantity: 1 },
+      ],
+    });
+
+    expect(db.rowsOf("products")[0]).toMatchObject({
+      stock_count: 5,
+      in_stock: false,
+      tags: ["unavailable"],
+    });
+    const inventory = new Map(
+      db.rowsOf("products").map((row) => [String(row.slug), row]),
+    );
+    expect(validateCheckoutItems([checkoutItem()], inventory as never).ok).toBe(
+      false,
+    );
+  });
+
   it("reserves stock once and does not restore it twice", async () => {
     const db = createCheckoutDb();
     const resolved = readyOrder(db);

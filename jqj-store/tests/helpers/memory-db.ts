@@ -107,6 +107,8 @@ export class MemoryDb {
     referencedTable?: string;
   }[] = [];
   failWhen: FailWhen | null = null;
+  duringCatalogLock: (() => Promise<void> | void) | null = null;
+  private readonly catalogLocks = new Set<string>();
 
   constructor(schema: StoreSchema = loadStoreSchema()) {
     this.schema = schema;
@@ -151,7 +153,7 @@ export class MemoryDb {
     this.rpcCalls.push({ fn, args });
     try {
       if (fn === "reserve_order_inventory") {
-        return { data: this.reserveOrder(args), error: null };
+        return { data: await this.reserveOrder(args), error: null };
       }
       if (fn === "restore_order_inventory") {
         return { data: this.restoreOrder(args), error: null };
@@ -169,6 +171,14 @@ export class MemoryDb {
           data: [{ success: true, message: "Stock restored" }],
           error: null,
         };
+      }
+      if (fn === "save_catalog_product") {
+        await this.saveCatalogProduct(args);
+        return { data: null, error: null };
+      }
+      if (fn === "delete_catalog_product") {
+        await this.deleteCatalogProduct(args);
+        return { data: null, error: null };
       }
       return {
         data: null,
@@ -217,23 +227,52 @@ export class MemoryDb {
     }
   }
 
-  private reserveOrder(args: Record<string, unknown>) {
-    const order = this.orderForUpdate(args.p_order_id);
-    if (!order) throw dbError("Order not found while reserving inventory");
-    if (order.inventory_reserved === true) {
-      return [
-        {
-          success: true,
-          already_reserved: true,
-          message: "Inventory already reserved",
-        },
-      ];
-    }
-    this.applyStock(asItems(args.order_items), -1);
-    order.inventory_reserved = true;
-    return [
-      { success: true, already_reserved: false, message: "Inventory reserved" },
-    ];
+  private async reserveOrder(args: Record<string, unknown>) {
+    const productIds = reservationProductIds(args);
+    return this.withCatalogLocks(productIds, async () => {
+      const order = this.orderForUpdate(args.p_order_id);
+      if (!order) throw dbError("Order not found while reserving inventory");
+      const snapshot = this.cloneTables([
+        "products",
+        "product_variants",
+        "orders",
+        "order_items",
+      ]);
+      try {
+        const hasLines = (this.rows.order_items ?? []).some(
+          (row) => row.order_id === order.id,
+        );
+        if (order.inventory_reserved === true) {
+          if (!hasLines && args.p_lines != null) {
+            this.insertOrderLines(String(order.id), args.p_lines);
+          }
+          if (this.duringCatalogLock) await this.duringCatalogLock();
+          return [
+            {
+              success: true,
+              already_reserved: true,
+              message: "Inventory already reserved",
+            },
+          ];
+        }
+        this.applyStock(asItems(args.order_items), -1);
+        if (args.p_lines != null) {
+          this.insertOrderLines(String(order.id), args.p_lines);
+        }
+        order.inventory_reserved = true;
+        if (this.duringCatalogLock) await this.duringCatalogLock();
+        return [
+          {
+            success: true,
+            already_reserved: false,
+            message: "Inventory reserved",
+          },
+        ];
+      } catch (error) {
+        this.restoreTables(snapshot);
+        throw error;
+      }
+    });
   }
 
   private restoreOrder(args: Record<string, unknown>) {
@@ -296,7 +335,7 @@ export class MemoryDb {
         if (!product) continue;
         const next = Number(product.stock_count) + direction * item.quantity;
         product.stock_count = next;
-        product.in_stock = next > 0;
+        product.in_stock = this.quantityIsSellable(next, product.tags);
       }
     }
 
@@ -307,8 +346,265 @@ export class MemoryDb {
       const product = products.find((row) => row.id === productId);
       if (!product) continue;
       product.stock_count = total;
-      product.in_stock = total > 0;
+      product.in_stock = this.quantityIsSellable(total, product.tags);
     }
+  }
+
+  private quantityIsSellable(stock: number, tags: unknown) {
+    const blocked =
+      Array.isArray(tags) &&
+      tags.some((tag) => {
+        const normalized = String(tag).trim().toLowerCase();
+        return normalized === "unavailable" || normalized === "draft";
+      });
+    return stock > 0 && !blocked;
+  }
+
+  private async withCatalogLocks<T>(
+    productIds: readonly string[],
+    fn: () => Promise<T> | T,
+  ): Promise<T> {
+    const ids = [...new Set(productIds.filter((id) => id.length > 0))].sort();
+    if (ids.some((id) => this.catalogLocks.has(id))) {
+      throw dbError(
+        "This product is being reserved by checkout and cannot be deleted.",
+        "55P03",
+      );
+    }
+    for (const id of ids) this.catalogLocks.add(id);
+    try {
+      return await fn();
+    } finally {
+      for (const id of ids) this.catalogLocks.delete(id);
+    }
+  }
+
+  private cloneTables(tables: string[]) {
+    return Object.fromEntries(
+      tables.map((table) => [
+        table,
+        structuredClone(this.rows[table] ?? []) as Row[],
+      ]),
+    );
+  }
+
+  private restoreTables(snapshot: Record<string, Row[]>) {
+    for (const [table, rows] of Object.entries(snapshot)) {
+      const stored = this.rows[table];
+      if (!stored) continue;
+      stored.splice(0, stored.length, ...rows);
+    }
+  }
+
+  private openHold(order: Row) {
+    const status = String(order.status ?? "")
+      .trim()
+      .toLowerCase();
+    return (
+      order.inventory_reserved === true &&
+      [
+        "pending",
+        "processing",
+        "paid",
+        "packed",
+        "failed",
+        "failed_fulfillment",
+        "inventory_exception",
+      ].includes(status)
+    );
+  }
+
+  private variantIsHeld(variantId: string) {
+    const orderIds = (this.rows.order_items ?? [])
+      .filter((line) => line.variant_id === variantId)
+      .map((line) => line.order_id);
+    return (this.rows.orders ?? []).some(
+      (order) => orderIds.includes(order.id) && this.openHold(order),
+    );
+  }
+
+  private productIsHeld(productId: string) {
+    const variantIds = new Set(
+      (this.rows.product_variants ?? [])
+        .filter((variant) => variant.product_id === productId)
+        .map((variant) => variant.id),
+    );
+    const orderIds = (this.rows.order_items ?? [])
+      .filter(
+        (line) =>
+          line.product_id === productId || variantIds.has(line.variant_id),
+      )
+      .map((line) => line.order_id);
+    return (this.rows.orders ?? []).some(
+      (order) => orderIds.includes(order.id) && this.openHold(order),
+    );
+  }
+
+  private assertVariantSku(sku: unknown, ignore: Row | null) {
+    if (typeof sku !== "string" || sku.length === 0) return;
+    const clash = (this.rows.product_variants ?? []).some(
+      (row) => row !== ignore && row.sku === sku,
+    );
+    if (clash) {
+      throw dbError("duplicate key value violates unique constraint", "23505");
+    }
+  }
+
+  private insertOrderLines(orderId: string, lines: unknown) {
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    const failure = this.failWhen?.("order_items", "insert", []);
+    if (failure) throw failure;
+    const table = this.requireTable("order_items");
+    for (const entry of lines) {
+      const line = entry as Row;
+      const record: Row = {
+        id: crypto.randomUUID(),
+        order_id: orderId,
+        product_id: line.product_id ?? null,
+        variant_id: line.variant_id ?? null,
+        product_name: line.product_name ?? null,
+        sku: line.sku ?? null,
+        variant_size: line.variant_size ?? null,
+        variant_material: line.variant_material ?? null,
+        quantity: line.quantity,
+        price_at_purchase: line.price_at_purchase,
+        line_item_meta: line.line_item_meta ?? {},
+      };
+      this.assertKnownColumns("order_items", record);
+      table.push(record);
+    }
+  }
+
+  private async saveCatalogProduct(args: Record<string, unknown>) {
+    const id = String(args.p_product_id ?? "");
+    const patch = (args.p_patch ?? {}) as Row;
+    const variants = Array.isArray(args.p_variants) ? args.p_variants : null;
+    await this.withCatalogLocks([id], () => {
+      const snapshot = this.cloneTables([
+        "products",
+        "product_variants",
+        "order_items",
+      ]);
+      try {
+        const product = (this.rows.products ?? []).find((row) => row.id === id);
+        if (!product) throw dbError("Product not found");
+        const failure = this.failWhen?.("products", "update", []);
+        if (failure) throw failure;
+        const keys = [
+          "name",
+          "slug",
+          "description",
+          "sku",
+          "price",
+          "category_id",
+          "images",
+          "tags",
+          "stock_count",
+          "low_stock_threshold",
+          "in_stock",
+        ] as const;
+        for (const key of keys) {
+          if (Object.prototype.hasOwnProperty.call(patch, key)) {
+            product[key] = patch[key];
+          }
+        }
+        if (variants) {
+          const existing = (this.rows.product_variants ?? []).filter(
+            (row) => row.product_id === id,
+          );
+          const kept = new Set(
+            variants
+              .map((entry) => (entry as Row).id)
+              .filter(
+                (variantId): variantId is string =>
+                  typeof variantId === "string" &&
+                  existing.some((row) => row.id === variantId),
+              ),
+          );
+          for (const row of existing) {
+            if (
+              !kept.has(String(row.id)) &&
+              this.variantIsHeld(String(row.id))
+            ) {
+              throw dbError(
+                "A variant held by an open order cannot be removed.",
+              );
+            }
+          }
+          for (const row of existing) {
+            if (kept.has(String(row.id))) row.sku = `tmp-${row.id}`;
+          }
+          const storedVariants = this.rows.product_variants ?? [];
+          for (let index = storedVariants.length - 1; index >= 0; index -= 1) {
+            const row = storedVariants[index];
+            if (row.product_id === id && !kept.has(String(row.id))) {
+              storedVariants.splice(index, 1);
+            }
+          }
+          for (const entry of variants) {
+            const variant = entry as Row;
+            const variantId =
+              typeof variant.id === "string" ? variant.id : undefined;
+            if (variantId && kept.has(variantId)) {
+              const row = storedVariants.find(
+                (candidate) => candidate.id === variantId,
+              );
+              if (!row) continue;
+              this.assertVariantSku(variant.sku, row);
+              row.size = variant.size || null;
+              row.material = variant.material || null;
+              row.sku = variant.sku;
+              row.stock_count = Math.max(0, Number(variant.stock_count || 0));
+            } else {
+              const failure = this.failWhen?.("product_variants", "insert", []);
+              if (failure) throw failure;
+              this.assertVariantSku(variant.sku, null);
+              storedVariants.push({
+                id: crypto.randomUUID(),
+                product_id: id,
+                size: variant.size || null,
+                material: variant.material || null,
+                sku: variant.sku,
+                stock_count: Math.max(0, Number(variant.stock_count || 0)),
+              });
+            }
+          }
+        }
+      } catch (error) {
+        this.restoreTables(snapshot);
+        throw error;
+      }
+    });
+  }
+
+  private async deleteCatalogProduct(args: Record<string, unknown>) {
+    const id = String(args.p_product_id ?? "");
+    await this.withCatalogLocks([id], () => {
+      const products = this.rows.products ?? [];
+      const product = products.find((row) => row.id === id);
+      if (!product) throw dbError("Product not found");
+      if (this.productIsHeld(id)) {
+        throw dbError(
+          "This product is held by an open order and cannot be deleted.",
+        );
+      }
+      const variantIds = new Set(
+        (this.rows.product_variants ?? [])
+          .filter((variant) => variant.product_id === id)
+          .map((variant) => variant.id),
+      );
+      for (let index = products.length - 1; index >= 0; index -= 1) {
+        if (products[index].id === id) products.splice(index, 1);
+      }
+      const variants = this.rows.product_variants ?? [];
+      for (let index = variants.length - 1; index >= 0; index -= 1) {
+        if (variants[index].product_id === id) variants.splice(index, 1);
+      }
+      for (const line of this.rows.order_items ?? []) {
+        if (line.product_id === id) line.product_id = null;
+        if (variantIds.has(line.variant_id)) line.variant_id = null;
+      }
+    });
   }
 }
 
@@ -330,6 +626,18 @@ function asItems(value: unknown): StockItem[] {
       };
     })
     .filter((item) => item.quantity > 0 && item.product_id);
+}
+
+function reservationProductIds(args: Record<string, unknown>) {
+  const ids = new Set<string>();
+  for (const item of asItems(args.order_items)) ids.add(item.product_id);
+  if (Array.isArray(args.p_lines)) {
+    for (const entry of args.p_lines) {
+      const productId = (entry as { product_id?: unknown }).product_id;
+      if (typeof productId === "string" && productId) ids.add(productId);
+    }
+  }
+  return [...ids];
 }
 
 interface SelectField {
