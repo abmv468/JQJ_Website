@@ -51,6 +51,40 @@ function nextKey() {
   return `variant-${variantSeq}`;
 }
 
+export function productDraftIsModified(
+  draft: ProductDraft,
+  baseline: AdminCatalogProduct | null,
+) {
+  const reference = baseline ? draftFromProduct(baseline) : emptyDraft();
+  return (
+    JSON.stringify(comparableDraft(draft)) !==
+    JSON.stringify(comparableDraft(reference))
+  );
+}
+
+function comparableDraft(draft: ProductDraft) {
+  return {
+    name: draft.name,
+    description: draft.description,
+    price: draft.price,
+    category_id: draft.category_id,
+    stock_count: draft.stock_count,
+    low_stock_threshold: draft.low_stock_threshold,
+    sku: draft.sku,
+    status: draft.status,
+    images: draft.images,
+    tags: draft.tags,
+    variants: draft.variants.map((variant) => ({
+      persisted: variant.persisted,
+      size: variant.size,
+      material: variant.material,
+      sku: variant.sku,
+      stock_count: variant.stock_count,
+      key: variant.persisted ? variant.key : "",
+    })),
+  };
+}
+
 function variantsMatch(
   draft: VariantDraft[],
   existing: CatalogVariant[] | null | undefined,
@@ -156,10 +190,13 @@ export default function ProductCatalog({
   );
   const [gallery, setGallery] = useState<AdminCatalogProduct | null>(null);
   const [statusSavingId, setStatusSavingId] = useState<string | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<
+    ProductDraft | null | undefined
+  >(undefined);
 
   useEffect(() => {
     const content = contentRef.current;
-    const open = Boolean(deleteTarget || gallery);
+    const open = Boolean(deleteTarget || gallery || pendingDraft !== undefined);
     if (content) {
       if (open) content.setAttribute("inert", "");
       else content.removeAttribute("inert");
@@ -180,8 +217,11 @@ export default function ProductCatalog({
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setDeleteTarget(null);
-        setGallery(null);
+        if (pendingDraft !== undefined) setPendingDraft(undefined);
+        else {
+          setDeleteTarget(null);
+          setGallery(null);
+        }
         return;
       }
       if (event.key !== "Tab") return;
@@ -203,7 +243,7 @@ export default function ProductCatalog({
       content?.removeAttribute("inert");
       restore?.focus();
     };
-  }, [deleteTarget, gallery]);
+  }, [deleteTarget, gallery, pendingDraft]);
 
   const visible = filterCatalogProducts(products, { search, category, status });
 
@@ -217,6 +257,16 @@ export default function ProductCatalog({
 
   function openDraft(next: ProductDraft | null) {
     if (uploading || saving) return;
+    const sameTarget =
+      next !== null && Boolean(next.id) && draft?.id === next.id;
+    if (draft && !sameTarget && productDraftIsModified(draft, baseline)) {
+      setPendingDraft(next);
+      return;
+    }
+    replaceDraft(next);
+  }
+
+  function replaceDraft(next: ProductDraft | null) {
     draftToken.current += 1;
     setFormError(null);
     if (next?.id) {
@@ -319,13 +369,30 @@ export default function ProductCatalog({
     const stock = Math.max(0, Number(draft.stock_count || 0));
     const original = baseline;
     const variants = draft.variants
-      .map((variant) => ({
-        id: variant.persisted ? variant.key : undefined,
-        size: variant.size || null,
-        material: variant.material || null,
-        sku: variant.sku.trim(),
-        stock_count: Number(variant.stock_count || 0),
-      }))
+      .map((variant) => {
+        const saved = original?.product_variants?.find(
+          (row) => row.id === variant.key,
+        );
+        const count = Number(variant.stock_count || 0);
+        const next: {
+          id?: string;
+          size: string | null;
+          material: string | null;
+          sku: string;
+          stock_count?: number;
+          expected_stock_count?: number;
+        } = {
+          id: variant.persisted ? variant.key : undefined,
+          size: variant.size || null,
+          material: variant.material || null,
+          sku: variant.sku.trim(),
+        };
+        if (!saved || count !== Number(saved.stock_count ?? 0)) {
+          next.stock_count = count;
+          if (saved) next.expected_stock_count = Number(saved.stock_count ?? 0);
+        }
+        return next;
+      })
       .filter((variant) => variant.sku);
 
     const token = draftToken.current;
@@ -357,6 +424,9 @@ export default function ProductCatalog({
       }
       if (!original || stock !== Number(original.stock_count ?? 0)) {
         payload.stock_count = stock;
+        if (original) {
+          payload.expected_stock_count = Number(original.stock_count ?? 0);
+        }
       }
       if (
         !original ||
@@ -987,6 +1057,44 @@ export default function ProductCatalog({
           </form>
         ) : null}
       </div>
+
+      {pendingDraft !== undefined ? (
+        <div className="modal-backdrop">
+          <div
+            ref={dialogRef}
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="discard-draft-title"
+          >
+            <h2 id="discard-draft-title" className="section-label">
+              Unsaved product changes
+            </h2>
+            <p>Discard the product you are editing?</p>
+            <div className="actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  const next = pendingDraft;
+                  setPendingDraft(undefined);
+                  replaceDraft(next);
+                }}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => setPendingDraft(undefined)}
+                data-dialog-initial="true"
+              >
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {deleteTarget ? (
         <div className="modal-backdrop">

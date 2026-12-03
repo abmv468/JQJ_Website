@@ -6,10 +6,7 @@ import {
   type CatalogStatus,
 } from "@/lib/admin/catalog";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import {
-  isHiddenPaymentTestListing,
-  isManuallyUnavailable,
-} from "@/lib/inventory";
+import { isHiddenPaymentTestListing } from "@/lib/inventory";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +21,8 @@ interface VariantPayload {
   size?: string | null;
   material?: string | null;
   sku: string;
-  stock_count: number;
+  stock_count?: number;
+  expected_stock_count?: number;
 }
 
 function hiddenProductResponse() {
@@ -59,7 +57,8 @@ function isCatalogConflict(message: string) {
   return (
     message.includes("cannot be removed") ||
     message.includes("cannot be deleted") ||
-    message.includes("being reserved by checkout")
+    message.includes("being reserved by checkout") ||
+    message.includes("Stock changed while this product was open")
   );
 }
 
@@ -167,34 +166,26 @@ export async function POST(req: Request) {
       in_stock: requestedStatus === "out_of_stock" ? false : total > 0,
     };
 
-    const { data, error } = await supabase
-      .from("products")
-      .insert(payload)
-      .select()
-      .single();
-    if (error) throw error;
-
-    if (variants.length) {
-      const preparedVariants = variants.map((variant) => ({
-        product_id: data.id,
-        size: variant.size || null,
-        material: variant.material || null,
-        sku: variant.sku,
-        stock_count: Math.max(0, Number(variant.stock_count || 0)),
-      }));
-      const { error: variantError } = await supabase
-        .from("product_variants")
-        .insert(preparedVariants);
-      if (variantError) {
-        await supabase.from("products").delete().eq("id", data.id);
-        throw variantError;
-      }
-    }
+    const preparedVariants = variants.map((variant) => ({
+      size: variant.size || null,
+      material: variant.material || null,
+      sku: variant.sku,
+      stock_count: Math.max(0, Number(variant.stock_count || 0)),
+    }));
+    const { data: createdId, error } = await supabase.rpc(
+      "create_catalog_product",
+      {
+        p_product: payload,
+        p_variants: preparedVariants,
+      },
+    );
+    if (error) throw new Error(error.message);
+    if (!createdId) throw new Error("Failed to create product");
 
     const { data: fullProduct, error: loadError } = await supabase
       .from("products")
       .select(productSelect)
-      .eq("id", data.id)
+      .eq("id", createdId)
       .single();
     if (loadError) throw loadError;
 
@@ -231,10 +222,9 @@ export async function PUT(req: Request) {
       return hiddenProductResponse();
     }
 
-    const parsedVariants = Array.isArray(variants)
+    let parsedVariants = Array.isArray(variants)
       ? (variants as VariantPayload[])
       : undefined;
-    const stockFromVariants = deriveStockFromVariants(parsedVariants);
     const requestedStatus =
       typeof updates.status === "string" && isCatalogStatus(updates.status)
         ? updates.status
@@ -251,19 +241,29 @@ export async function PUT(req: Request) {
     if (isHiddenPaymentTestListing(snapshot.slug))
       return hiddenProductResponse();
 
-    const variantTotal = (snapshot.product_variants ?? []).reduce(
-      (sum, variant) => sum + Math.max(0, Number(variant.stock_count || 0)),
-      0,
-    );
-    const variantsLeftUnchanged = parsedVariants === undefined;
     const hasSavedVariants = Boolean(snapshot.product_variants?.length);
-    const counted = stockFromVariants
-      ? stockFromVariants.stock_count
-      : variantsLeftUnchanged && hasSavedVariants
-        ? variantTotal
-        : hasOwn(updates, "stock_count")
-          ? Math.max(0, Number(updates.stock_count ?? 0))
-          : Number(snapshot.stock_count || 0);
+    if (parsedVariants) {
+      const savedStock = new Map(
+        (snapshot.product_variants ?? [])
+          .filter((variant) => variant.id)
+          .map((variant) => [
+            variant.id as string,
+            Number(variant.stock_count ?? 0),
+          ]),
+      );
+      parsedVariants = parsedVariants.map((variant) => {
+        if (
+          !variant.id ||
+          !hasOwn(variant, "stock_count") ||
+          hasOwn(variant, "expected_stock_count")
+        ) {
+          return variant;
+        }
+        const expected = savedStock.get(variant.id);
+        if (expected === undefined) return variant;
+        return { ...variant, expected_stock_count: expected };
+      });
+    }
     const patch: Record<string, unknown> = { ...catalog.value };
     if (hasOwn(updates, "sku")) {
       patch.sku =
@@ -277,15 +277,19 @@ export async function PUT(req: Request) {
         Number(updates.low_stock_threshold ?? 5),
       );
     }
-    if (stockFromVariants) patch.stock_count = stockFromVariants.stock_count;
-    else if (
-      variantsLeftUnchanged &&
-      hasSavedVariants &&
-      hasOwn(updates, "stock_count")
+    const removingVariants =
+      parsedVariants !== undefined && parsedVariants.length === 0;
+    if (
+      (removingVariants || !hasSavedVariants) &&
+      hasOwn(updates, "stock_count") &&
+      !parsedVariants?.length
     ) {
-      patch.stock_count = variantTotal;
-    } else if (hasOwn(updates, "stock_count")) {
       patch.stock_count = Math.max(0, Number(updates.stock_count ?? 0));
+      patch.expected_stock_count = hasOwn(updates, "expected_stock_count")
+        ? Number(updates.expected_stock_count ?? 0)
+        : Number(snapshot.stock_count ?? 0);
+    } else if (hasSavedVariants && hasOwn(updates, "stock_count")) {
+      patch.reconcile_variant_stock = true;
     }
     if (requestedStatus) {
       const currentTags = Array.isArray(updates.tags)
@@ -294,16 +298,9 @@ export async function PUT(req: Request) {
           ? snapshot.tags
           : [];
       patch.tags = tagsForStatus(currentTags, requestedStatus);
-      patch.in_stock = requestedStatus === "out_of_stock" ? false : counted > 0;
-    } else if (
-      (stockFromVariants || hasOwn(updates, "stock_count")) &&
-      !isManuallyUnavailable({
-        tags: Array.isArray(snapshot.tags) ? snapshot.tags : [],
-      })
-    ) {
-      patch.in_stock = counted > 0;
+      patch.in_stock = requestedStatus !== "out_of_stock";
     } else if (hasOwn(updates, "in_stock")) {
-      patch.in_stock = updates.in_stock !== false && counted > 0;
+      patch.in_stock = updates.in_stock !== false;
     }
 
     const { error: saveError } = await supabase.rpc("save_catalog_product", {

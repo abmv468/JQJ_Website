@@ -16,6 +16,7 @@ import {
 import { sniffImageType, validateImageUpload } from "@/lib/admin/media";
 import { adminAccessRedirect } from "@/lib/auth/admin-access";
 import { isAdminRole, readAdminRoleEmail } from "@/lib/auth/admin-role";
+import { productDraftIsModified } from "@/components/admin/ProductCatalog";
 import { PAYMENT_TEST_SLUG, paymentTestListingHidden } from "@/data/products";
 import {
   DEFAULT_HERO,
@@ -262,5 +263,51 @@ describe("hero publish validation", () => {
     expect(readStorefrontHero(heroPaths(path.join(root, "missing")))).toEqual(
       DEFAULT_HERO,
     );
+  });
+
+  it("treats an edited product form as discardable and a fresh form as clean", () => {
+    const product = {
+      id: "prod-1",
+      name: "Bracelet",
+      slug: "bracelet",
+      price: 10,
+      sku: null,
+      stock_count: 2,
+      in_stock: true,
+      low_stock_threshold: 5,
+      images: [],
+      tags: [],
+      product_variants: [],
+    };
+    const draft = {
+      id: "prod-1",
+      name: "Bracelet",
+      description: "",
+      price: "10",
+      category_id: "",
+      stock_count: "2",
+      low_stock_threshold: "5",
+      sku: "",
+      status: "active" as const,
+      images: [] as string[],
+      tags: [] as string[],
+      variants: [],
+    };
+    expect(productDraftIsModified(draft, product)).toBe(false);
+    expect(
+      productDraftIsModified({ ...draft, name: "Bracelet renamed" }, product),
+    ).toBe(true);
+    expect(
+      productDraftIsModified(
+        {
+          ...draft,
+          id: null,
+          name: "",
+          price: "",
+          stock_count: "0",
+        },
+        null,
+      ),
+    ).toBe(false);
   });
 });

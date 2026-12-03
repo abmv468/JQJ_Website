@@ -5,6 +5,18 @@
 
 begin;
 
+-- Older admin saves stored a manual out-of-stock choice only as in_stock = false.
+-- Tag those rows before the new restore functions treat quantity as availability.
+update public.products
+set tags = coalesce(tags, array[]::text[]) || array['unavailable']
+where in_stock is not true
+  and coalesce(stock_count, 0) > 0
+  and not exists (
+    select 1
+    from unnest(coalesce(tags, array[]::text[])) as tag
+    where lower(btrim(tag)) in ('unavailable', 'draft')
+  );
+
 create or replace function public.catalog_quantity_is_sellable(
   p_stock integer,
   p_tags text[]
@@ -31,6 +43,8 @@ declare
   row_data record;
   current_stock integer;
   variant_total integer;
+  product_tags text[];
+  product_available boolean;
 begin
   perform 1
   from products
@@ -61,6 +75,20 @@ begin
   loop
     if row_data.quantity <= 0 then
       continue;
+    end if;
+
+    select tags, in_stock
+    into product_tags, product_available
+    from products
+    where id = row_data.product_id;
+
+    if product_available is not true
+      or exists (
+        select 1
+        from unnest(coalesce(product_tags, array[]::text[])) as tag
+        where lower(btrim(tag)) in ('unavailable', 'draft')
+      ) then
+      raise exception 'Product stock unavailable';
     end if;
 
     if row_data.variant_id is not null then
@@ -287,6 +315,11 @@ declare
   existing_ids uuid[];
   variant record;
   removed_id uuid;
+  next_tags text[];
+  current_stock integer;
+  next_stock integer;
+  variant_count integer;
+  variant_total integer;
 begin
   if p_patch is null then
     p_patch := '{}'::jsonb;
@@ -337,17 +370,9 @@ begin
       )
       else tags
     end,
-    stock_count = case
-      when p_patch ? 'stock_count' then (p_patch ->> 'stock_count')::integer
-      else stock_count
-    end,
     low_stock_threshold = case
       when p_patch ? 'low_stock_threshold' then (p_patch ->> 'low_stock_threshold')::integer
       else low_stock_threshold
-    end,
-    in_stock = case
-      when p_patch ? 'in_stock' then (p_patch ->> 'in_stock')::boolean
-      else in_stock
     end
   where id = p_product_id;
 
@@ -409,15 +434,29 @@ begin
     loop
       if nullif(variant.entry ->> 'id', '') is not null
         and (variant.entry ->> 'id')::uuid = any(existing_ids) then
+        if variant.entry ? 'stock_count'
+          and variant.entry ? 'expected_stock_count'
+          and exists (
+            select 1
+            from product_variants
+            where id = (variant.entry ->> 'id')::uuid
+              and stock_count is distinct from (variant.entry ->> 'expected_stock_count')::integer
+          ) then
+          raise exception 'Stock changed while this product was open.';
+        end if;
+
         update product_variants
         set
           size = nullif(variant.entry ->> 'size', ''),
           material = nullif(variant.entry ->> 'material', ''),
           sku = variant.entry ->> 'sku',
-          stock_count = greatest(
-            0,
-            coalesce((variant.entry ->> 'stock_count')::integer, 0)
-          )
+          stock_count = case
+            when variant.entry ? 'stock_count' then greatest(
+              0,
+              coalesce((variant.entry ->> 'stock_count')::integer, 0)
+            )
+            else stock_count
+          end
         where id = (variant.entry ->> 'id')::uuid;
       else
         insert into product_variants (
@@ -437,6 +476,142 @@ begin
       end if;
     end loop;
   end if;
+
+  select tags, stock_count
+  into next_tags, current_stock
+  from products
+  where id = p_product_id;
+
+  select count(*), coalesce(sum(stock_count), 0)
+  into variant_count, variant_total
+  from product_variants
+  where product_id = p_product_id;
+
+  if variant_count > 0
+    and (
+      p_variants is not null
+      or coalesce(p_patch ->> 'reconcile_variant_stock', '') = 'true'
+    ) then
+    next_stock := variant_total;
+  elsif p_patch ? 'stock_count' and coalesce(variant_count, 0) = 0 then
+    if p_patch ? 'expected_stock_count'
+      and current_stock is distinct from (p_patch ->> 'expected_stock_count')::integer then
+      raise exception 'Stock changed while this product was open.';
+    end if;
+    next_stock := greatest(0, (p_patch ->> 'stock_count')::integer);
+  else
+    next_stock := current_stock;
+  end if;
+
+  update products
+  set
+    stock_count = next_stock,
+    in_stock = case
+      when exists (
+        select 1
+        from unnest(coalesce(next_tags, array[]::text[])) as tag
+        where lower(btrim(tag)) = 'unavailable'
+      ) then false
+      when p_patch ? 'in_stock' and (p_patch ->> 'in_stock')::boolean is false then false
+      when p_patch ? 'in_stock' then next_stock > 0
+      when p_variants is not null
+        or coalesce(p_patch ->> 'reconcile_variant_stock', '') = 'true'
+        or (p_patch ? 'stock_count' and coalesce(variant_count, 0) = 0)
+        then next_stock > 0
+      else in_stock
+    end
+  where id = p_product_id;
+end;
+$$;
+
+create or replace function public.create_catalog_product(
+  p_product jsonb,
+  p_variants jsonb
+)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  new_id uuid;
+  variant record;
+  variant_total integer;
+  created_tags text[];
+begin
+  insert into products (
+    name,
+    slug,
+    description,
+    sku,
+    price,
+    category_id,
+    images,
+    tags,
+    stock_count,
+    low_stock_threshold,
+    in_stock
+  )
+  values (
+    p_product ->> 'name',
+    p_product ->> 'slug',
+    p_product ->> 'description',
+    nullif(btrim(coalesce(p_product ->> 'sku', '')), ''),
+    (p_product ->> 'price')::decimal(10, 2),
+    nullif(p_product ->> 'category_id', '')::uuid,
+    (
+      select coalesce(array_agg(value), array[]::text[])
+      from jsonb_array_elements_text(coalesce(p_product -> 'images', '[]'::jsonb)) as value
+    ),
+    (
+      select coalesce(array_agg(value), array[]::text[])
+      from jsonb_array_elements_text(coalesce(p_product -> 'tags', '[]'::jsonb)) as value
+    ),
+    greatest(0, coalesce((p_product ->> 'stock_count')::integer, 0)),
+    greatest(0, coalesce((p_product ->> 'low_stock_threshold')::integer, 5)),
+    coalesce((p_product ->> 'in_stock')::boolean, true)
+  )
+  returning id into new_id;
+
+  for variant in
+    select entry
+    from jsonb_array_elements(coalesce(p_variants, '[]'::jsonb)) as entry
+  loop
+    insert into product_variants (
+      product_id,
+      size,
+      material,
+      sku,
+      stock_count
+    )
+    values (
+      new_id,
+      nullif(variant.entry ->> 'size', ''),
+      nullif(variant.entry ->> 'material', ''),
+      variant.entry ->> 'sku',
+      greatest(0, coalesce((variant.entry ->> 'stock_count')::integer, 0))
+    );
+  end loop;
+
+  select coalesce(sum(stock_count), 0)
+  into variant_total
+  from product_variants
+  where product_id = new_id;
+
+  if exists (select 1 from product_variants where product_id = new_id) then
+    select tags into created_tags from products where id = new_id;
+    update products
+    set
+      stock_count = variant_total,
+      in_stock = variant_total > 0
+        and not exists (
+          select 1
+          from unnest(coalesce(created_tags, array[]::text[])) as tag
+          where lower(btrim(tag)) = 'unavailable'
+        )
+    where id = new_id;
+  end if;
+
+  return new_id;
 end;
 $$;
 
@@ -486,6 +661,7 @@ revoke execute on function public.restore_inventory(jsonb) from public, anon, au
 revoke execute on function public.reserve_order_inventory(uuid, jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public.insert_reserved_order_lines(uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public.save_catalog_product(uuid, jsonb, jsonb) from public, anon, authenticated;
+revoke execute on function public.create_catalog_product(jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public.delete_catalog_product(uuid) from public, anon, authenticated;
 
 grant execute on function public.catalog_quantity_is_sellable(integer, text[]) to service_role;
@@ -494,6 +670,7 @@ grant execute on function public.restore_inventory(jsonb) to service_role;
 grant execute on function public.reserve_order_inventory(uuid, jsonb, jsonb) to service_role;
 grant execute on function public.insert_reserved_order_lines(uuid, jsonb) to service_role;
 grant execute on function public.save_catalog_product(uuid, jsonb, jsonb) to service_role;
+grant execute on function public.create_catalog_product(jsonb, jsonb) to service_role;
 grant execute on function public.delete_catalog_product(uuid) to service_role;
 
 commit;

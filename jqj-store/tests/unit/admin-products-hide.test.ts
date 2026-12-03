@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE, GET, PUT } from "@/app/api/admin/products/route";
+import { DELETE, GET, POST, PUT } from "@/app/api/admin/products/route";
 import { PAYMENT_TEST_SLUG, paymentTestListingHidden } from "@/data/products";
 import {
   createCheckoutDb,
@@ -514,5 +514,101 @@ describe("admin product listing hide", () => {
       quantity: 1,
     });
     expect(db.rowsOf("orders")[0].inventory_reserved).toBe(true);
+  });
+
+  it("keeps a reserved variant quantity when only its sku changes", async () => {
+    db.seed("product_variants", [
+      {
+        id: "var-1",
+        product_id: "prod-amethyst",
+        sku: "JQJ-AMETH-XV-S",
+        stock_count: 1,
+        size: "Small",
+        material: null,
+      },
+    ]);
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({
+          id: "prod-amethyst",
+          variants: [
+            {
+              id: "var-1",
+              sku: "JQJ-AMETH-XV-M",
+              size: "Small",
+              material: null,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(db.rowsOf("product_variants")[0]).toMatchObject({
+      id: "var-1",
+      sku: "JQJ-AMETH-XV-M",
+      stock_count: 1,
+    });
+  });
+
+  it("rejects a variant quantity that is no longer the edited value", async () => {
+    db.seed("product_variants", [
+      {
+        id: "var-1",
+        product_id: "prod-amethyst",
+        sku: "JQJ-AMETH-XV-S",
+        stock_count: 1,
+        size: "Small",
+        material: null,
+      },
+    ]);
+    const response = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({
+          id: "prod-amethyst",
+          variants: [
+            {
+              id: "var-1",
+              sku: "JQJ-AMETH-XV-S",
+              size: "Small",
+              material: null,
+              stock_count: 4,
+              expected_stock_count: 4,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(db.rowsOf("product_variants")[0].stock_count).toBe(1);
+  });
+
+  it("does not leave a product behind when creating its variants fails", async () => {
+    db.failWhen = (table, op) =>
+      table === "product_variants" && op === "insert"
+        ? {
+            message: "insert failed",
+            code: "XX000",
+            details: null,
+            hint: null,
+          }
+        : null;
+    const before = db.rowsOf("products").map((row) => row.id);
+    const response = await POST(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "New bracelet",
+          price: 20,
+          variants: [{ sku: "NEW-1", stock_count: 3, size: "Small" }],
+        }),
+      }),
+    );
+    expect(response.status).toBe(500);
+    expect(db.rowsOf("products").map((row) => row.id)).toEqual(before);
+    expect(
+      db.rowsOf("product_variants").some((row) => row.sku === "NEW-1"),
+    ).toBe(false);
   });
 });

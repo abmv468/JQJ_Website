@@ -36,6 +36,31 @@ function readyOrder(db: MemoryDb, id = "order-1") {
 }
 
 describe("inventory reserve and restore", () => {
+  it("does not reserve a product marked out of stock after validation", async () => {
+    const db = createCheckoutDb();
+    const product = db.rowsOf("products")[0];
+    product.tags = ["unavailable"];
+    product.in_stock = false;
+    db.seed("orders", [
+      {
+        id: "order-manual",
+        status: "pending",
+        inventory_reserved: false,
+        total_amount: 100,
+        refunded_amount: 0,
+      },
+    ]);
+    const result = await db.rpc("reserve_order_inventory", {
+      p_order_id: "order-manual",
+      order_items: [
+        { product_id: "prod-amethyst", variant_id: null, quantity: 1 },
+      ],
+    });
+    expect(result.error?.message).toMatch(/stock unavailable/i);
+    expect(db.rowsOf("products")[0].stock_count).toBe(5);
+    expect(db.rowsOf("orders")[0].inventory_reserved).toBe(false);
+  });
+
   it("keeps a manual out-of-stock product unsellable after stock is restored", async () => {
     const db = createCheckoutDb();
     const product = db.rowsOf("products")[0];

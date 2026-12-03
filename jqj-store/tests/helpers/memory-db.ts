@@ -176,6 +176,9 @@ export class MemoryDb {
         await this.saveCatalogProduct(args);
         return { data: null, error: null };
       }
+      if (fn === "create_catalog_product") {
+        return { data: await this.createCatalogProduct(args), error: null };
+      }
       if (fn === "delete_catalog_product") {
         await this.deleteCatalogProduct(args);
         return { data: null, error: null };
@@ -303,6 +306,18 @@ export class MemoryDb {
     const variants = this.rows.product_variants ?? [];
 
     for (const item of items) {
+      const product = products.find((row) => row.id === item.product_id);
+      if (
+        direction < 0 &&
+        product &&
+        (product.in_stock === false ||
+          !this.quantityIsSellable(
+            Number(product.stock_count ?? 0),
+            product.tags,
+          ))
+      ) {
+        throw dbError("Product stock unavailable");
+      }
       if (item.variant_id) {
         const variant = variants.find((row) => row.id === item.variant_id);
         if (!variant)
@@ -499,9 +514,7 @@ export class MemoryDb {
           "category_id",
           "images",
           "tags",
-          "stock_count",
           "low_stock_threshold",
-          "in_stock",
         ] as const;
         for (const key of keys) {
           if (Object.prototype.hasOwnProperty.call(patch, key)) {
@@ -550,11 +563,26 @@ export class MemoryDb {
                 (candidate) => candidate.id === variantId,
               );
               if (!row) continue;
+              if (
+                Object.prototype.hasOwnProperty.call(variant, "stock_count") &&
+                Object.prototype.hasOwnProperty.call(
+                  variant,
+                  "expected_stock_count",
+                ) &&
+                Number(row.stock_count ?? 0) !==
+                  Number(variant.expected_stock_count ?? 0)
+              ) {
+                throw dbError("Stock changed while this product was open.");
+              }
               this.assertVariantSku(variant.sku, row);
               row.size = variant.size || null;
               row.material = variant.material || null;
               row.sku = variant.sku;
-              row.stock_count = Math.max(0, Number(variant.stock_count || 0));
+              if (
+                Object.prototype.hasOwnProperty.call(variant, "stock_count")
+              ) {
+                row.stock_count = Math.max(0, Number(variant.stock_count || 0));
+              }
             } else {
               const failure = this.failWhen?.("product_variants", "insert", []);
               if (failure) throw failure;
@@ -570,11 +598,126 @@ export class MemoryDb {
             }
           }
         }
+        const remaining = (this.rows.product_variants ?? []).filter(
+          (row) => row.product_id === id,
+        );
+        const variantTotal = remaining.reduce(
+          (sum, row) => sum + Math.max(0, Number(row.stock_count || 0)),
+          0,
+        );
+        const reconcile =
+          patch.reconcile_variant_stock === true ||
+          patch.reconcile_variant_stock === "true";
+        const unavailable = this.quantityIsSellable(1, product.tags)
+          ? false
+          : Array.isArray(product.tags) &&
+            product.tags.some(
+              (tag) => String(tag).trim().toLowerCase() === "unavailable",
+            );
+        let nextStock = Number(product.stock_count ?? 0);
+        let stockTouched = false;
+        if (remaining.length > 0 && (variants || reconcile)) {
+          nextStock = variantTotal;
+          stockTouched = true;
+        } else if (
+          remaining.length === 0 &&
+          Object.prototype.hasOwnProperty.call(patch, "stock_count")
+        ) {
+          if (
+            Object.prototype.hasOwnProperty.call(
+              patch,
+              "expected_stock_count",
+            ) &&
+            Number(product.stock_count ?? 0) !==
+              Number(patch.expected_stock_count ?? 0)
+          ) {
+            throw dbError("Stock changed while this product was open.");
+          }
+          nextStock = Math.max(0, Number(patch.stock_count ?? 0));
+          stockTouched = true;
+        }
+        product.stock_count = nextStock;
+        if (unavailable) {
+          product.in_stock = false;
+        } else if (Object.prototype.hasOwnProperty.call(patch, "in_stock")) {
+          product.in_stock = patch.in_stock !== false && nextStock > 0;
+        } else if (stockTouched) {
+          product.in_stock = nextStock > 0;
+        }
       } catch (error) {
         this.restoreTables(snapshot);
         throw error;
       }
     });
+  }
+
+  private async createCatalogProduct(args: Record<string, unknown>) {
+    const product = (args.p_product ?? {}) as Row;
+    const variants = Array.isArray(args.p_variants) ? args.p_variants : [];
+    const snapshot = this.cloneTables(["products", "product_variants"]);
+    try {
+      const failure = this.failWhen?.("products", "insert", []);
+      if (failure) throw failure;
+      const id = crypto.randomUUID();
+      const row: Row = {
+        id,
+        name: product.name,
+        slug: product.slug,
+        description: product.description ?? null,
+        sku:
+          typeof product.sku === "string" && product.sku.trim()
+            ? product.sku.trim()
+            : null,
+        price: product.price,
+        category_id: product.category_id ?? null,
+        images: product.images ?? [],
+        tags: product.tags ?? [],
+        stock_count: Math.max(0, Number(product.stock_count || 0)),
+        low_stock_threshold: Math.max(
+          0,
+          Number(product.low_stock_threshold ?? 5),
+        ),
+        in_stock: product.in_stock !== false,
+      };
+      this.assertKnownColumns("products", row);
+      this.requireTable("products").push(row);
+      for (const entry of variants) {
+        const variant = entry as Row;
+        const insertFailure = this.failWhen?.("product_variants", "insert", []);
+        if (insertFailure) throw insertFailure;
+        this.assertVariantSku(variant.sku, null);
+        const variantRow: Row = {
+          id: crypto.randomUUID(),
+          product_id: id,
+          size: variant.size || null,
+          material: variant.material || null,
+          sku: variant.sku,
+          stock_count: Math.max(0, Number(variant.stock_count || 0)),
+        };
+        this.assertKnownColumns("product_variants", variantRow);
+        this.requireTable("product_variants").push(variantRow);
+      }
+      const created = (this.rows.product_variants ?? []).filter(
+        (variant) => variant.product_id === id,
+      );
+      if (created.length) {
+        const total = created.reduce(
+          (sum, variant) => sum + Number(variant.stock_count || 0),
+          0,
+        );
+        row.stock_count = total;
+        const unavailable =
+          Array.isArray(row.tags) &&
+          row.tags.some(
+            (tag) => String(tag).trim().toLowerCase() === "unavailable",
+          );
+        row.in_stock = total > 0 && !unavailable;
+      }
+      return id;
+    } catch (error) {
+      this.restoreTables(snapshot);
+      throw error;
+    }
   }
 
   private async deleteCatalogProduct(args: Record<string, unknown>) {
