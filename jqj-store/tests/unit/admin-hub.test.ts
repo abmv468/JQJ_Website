@@ -16,7 +16,10 @@ import {
 import { sniffImageType, validateImageUpload } from "@/lib/admin/media";
 import { adminAccessRedirect } from "@/lib/auth/admin-access";
 import { isAdminRole, readAdminRoleEmail } from "@/lib/auth/admin-role";
-import { productDraftIsModified } from "@/components/admin/ProductCatalog";
+import {
+  draftOpenAction,
+  productDraftIsModified,
+} from "@/components/admin/ProductCatalog";
 import { PAYMENT_TEST_SLUG, paymentTestListingHidden } from "@/data/products";
 import {
   DEFAULT_HERO,
@@ -294,6 +297,22 @@ describe("hero publish validation", () => {
       variants: [],
     };
     expect(productDraftIsModified(draft, product)).toBe(false);
+    expect(
+      draftOpenAction({
+        editing: true,
+        currentId: "prod-1",
+        nextId: "prod-1",
+        modified: true,
+      }),
+    ).toBe("keep");
+    expect(
+      draftOpenAction({
+        editing: true,
+        currentId: "prod-1",
+        nextId: "prod-2",
+        modified: true,
+      }),
+    ).toBe("confirm");
     expect(
       productDraftIsModified({ ...draft, name: "Bracelet renamed" }, product),
     ).toBe(true);

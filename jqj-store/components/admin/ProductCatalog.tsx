@@ -51,6 +51,19 @@ function nextKey() {
   return `variant-${variantSeq}`;
 }
 
+export function draftOpenAction(input: {
+  editing: boolean;
+  currentId: string | null;
+  nextId: string | null;
+  modified: boolean;
+}): "keep" | "confirm" | "replace" {
+  if (input.editing && input.nextId && input.currentId === input.nextId) {
+    return "keep";
+  }
+  if (input.editing && input.modified) return "confirm";
+  return "replace";
+}
+
 export function productDraftIsModified(
   draft: ProductDraft,
   baseline: AdminCatalogProduct | null,
@@ -257,9 +270,14 @@ export default function ProductCatalog({
 
   function openDraft(next: ProductDraft | null) {
     if (uploading || saving) return;
-    const sameTarget =
-      next !== null && Boolean(next.id) && draft?.id === next.id;
-    if (draft && !sameTarget && productDraftIsModified(draft, baseline)) {
+    const action = draftOpenAction({
+      editing: draft !== null,
+      currentId: draft?.id ?? null,
+      nextId: next?.id ?? null,
+      modified: draft ? productDraftIsModified(draft, baseline) : false,
+    });
+    if (action === "keep") return;
+    if (action === "confirm") {
       setPendingDraft(next);
       return;
     }

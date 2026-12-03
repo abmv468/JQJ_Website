@@ -276,6 +276,42 @@ describe("admin product listing hide", () => {
     ).toMatchObject({ stock_count: 5, in_stock: true });
   });
 
+  it("keeps a legacy in_stock change on the unavailable tag", async () => {
+    db.rowsOf("products")
+      .filter((row) => row.id === "prod-amethyst")
+      .forEach((row) => {
+        row.tags = ["limited", "draft"];
+        row.in_stock = true;
+      });
+    const hide = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({ id: "prod-amethyst", in_stock: false }),
+      }),
+    );
+    expect(hide.status).toBe(200);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst"),
+    ).toMatchObject({
+      in_stock: false,
+      tags: ["limited", "draft", "unavailable"],
+    });
+
+    const show = await PUT(
+      adminRequest("http://localhost:3000/api/admin/products", {
+        method: "PUT",
+        body: JSON.stringify({ id: "prod-amethyst", in_stock: true }),
+      }),
+    );
+    expect(show.status).toBe(200);
+    expect(
+      db.rowsOf("products").find((row) => row.id === "prod-amethyst"),
+    ).toMatchObject({
+      in_stock: true,
+      tags: ["limited", "draft"],
+    });
+  });
+
   it("keeps a manual out-of-stock mark on the product tags", async () => {
     const response = await PUT(
       adminRequest("http://localhost:3000/api/admin/products", {

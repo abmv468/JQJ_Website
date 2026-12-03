@@ -82,6 +82,18 @@ export function catalogStatusLabel(status: CatalogStatus): string {
   return "Active";
 }
 
+/** Keep draft and other tags while the legacy in_stock flag is changed. */
+export function tagsForLegacyInStock(
+  current: readonly string[] | null | undefined,
+  inStock: boolean,
+): string[] {
+  const tags = (current ?? []).filter(
+    (tag) => tag.trim().toLowerCase() !== MANUAL_UNAVAILABLE_TAG,
+  );
+  if (!inStock) tags.push(MANUAL_UNAVAILABLE_TAG);
+  return tags;
+}
+
 export function tagsForStatus(
   current: readonly string[] | null | undefined,
   status: CatalogStatus,
