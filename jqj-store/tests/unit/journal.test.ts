@@ -107,8 +107,10 @@ describe("journal catalogue", () => {
       "Necklaces",
       "Journal",
     ]);
+    const drawer = source("components/layout/StoreNavDrawer.tsx");
     expect(header).toContain('{ label: "Journal", href: "/journal" }');
-    expect(header.match(/navLinks\.map/g)).toHaveLength(2);
+    expect(header.match(/navLinks\.map/g)).toHaveLength(1);
+    expect(drawer.match(/links\.map/g)).toHaveLength(1);
     expect(header).toContain(
       'pathname === "/journal" || pathname.startsWith("/journal/")',
     );
@@ -116,7 +118,8 @@ describe("journal catalogue", () => {
       'className={`nav-link${current ? " is-current" : ""}`}',
     );
     expect(header).toContain('aria-current={current ? "page" : undefined}');
-    expect(header).toMatch(
+    expect(drawer).toContain('aria-current={current ? "page" : undefined}');
+    expect(drawer).toMatch(
       /className=\{\s*current \? "mobile-nav-current" : undefined\s*\}/,
     );
     expect(header).not.toMatch(/key:\s*"journal"/);
