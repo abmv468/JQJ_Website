@@ -477,6 +477,32 @@ begin
     end loop;
   end if;
 
+  if p_patch ? 'legacy_in_stock' then
+    if (p_patch ->> 'legacy_in_stock')::boolean then
+      update products
+      set tags = coalesce(
+        (
+          select array_agg(tag)
+          from unnest(coalesce(tags, array[]::text[])) as tag
+          where lower(btrim(tag)) <> 'unavailable'
+        ),
+        array[]::text[]
+      )
+      where id = p_product_id;
+    else
+      update products
+      set tags = coalesce(
+        (
+          select array_agg(tag)
+          from unnest(coalesce(tags, array[]::text[])) as tag
+          where lower(btrim(tag)) <> 'unavailable'
+        ),
+        array[]::text[]
+      ) || array['unavailable']
+      where id = p_product_id;
+    end if;
+  end if;
+
   select tags, stock_count
   into next_tags, current_stock
   from products
@@ -512,6 +538,9 @@ begin
         from unnest(coalesce(next_tags, array[]::text[])) as tag
         where lower(btrim(tag)) = 'unavailable'
       ) then false
+      when p_patch ? 'legacy_in_stock'
+        and (p_patch ->> 'legacy_in_stock')::boolean is false then false
+      when p_patch ? 'legacy_in_stock' then next_stock > 0
       when p_patch ? 'in_stock' and (p_patch ->> 'in_stock')::boolean is false then false
       when p_patch ? 'in_stock' then next_stock > 0
       when p_variants is not null

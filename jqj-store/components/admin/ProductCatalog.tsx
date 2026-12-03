@@ -356,6 +356,8 @@ export default function ProductCatalog({
             : `${added.length} images uploaded.`,
         );
       }
+    } catch {
+      onToast("err", "Could not upload the image.");
     } finally {
       setUploading(false);
     }
@@ -483,6 +485,10 @@ export default function ProductCatalog({
       replaceProduct(body.product);
       if (token === draftToken.current) setDraft(null);
       onToast("ok", draft.id ? "Product updated." : "Product created.");
+    } catch {
+      const message = "Could not save the product.";
+      setFormError(message);
+      onToast("err", message);
     } finally {
       setSaving(false);
     }
@@ -524,6 +530,8 @@ export default function ProductCatalog({
         "ok",
         `${body.product.name} is now ${catalogStatusLabel(catalogStatus(body.product))}.`,
       );
+    } catch {
+      onToast("err", "Could not update the product status.");
     } finally {
       setStatusSavingId(null);
     }
@@ -560,6 +568,8 @@ export default function ProductCatalog({
       if (draft?.id === target.id) setDraft(null);
       setDeleteTarget(null);
       onToast("ok", "Product deleted.");
+    } catch {
+      onToast("err", "Could not delete the product.");
     } finally {
       setSaving(false);
     }

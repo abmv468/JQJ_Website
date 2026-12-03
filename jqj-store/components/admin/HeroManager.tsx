@@ -101,7 +101,7 @@ export default function HeroManager({
   }, [previewUrl]);
 
   function openEditor() {
-    if (loading || publishing || !hero) return;
+    if (loading || publishing || !hero || editing) return;
     const current = hero;
     setHeadline(current.headline);
     setCtaHref(current.ctaHref);
@@ -174,6 +174,10 @@ export default function HeroManager({
       setFile(null);
       setEditing(false);
       onToast("ok", "Hero published to the storefront.");
+    } catch {
+      const message = "Could not publish the hero.";
+      setFieldError(message);
+      onToast("err", message);
     } finally {
       setPublishing(false);
     }
@@ -195,7 +199,7 @@ export default function HeroManager({
           type="button"
           className="btn-primary"
           onClick={openEditor}
-          disabled={loading || publishing || !hero}
+          disabled={loading || publishing || !hero || editing}
         >
           Update Hero
         </button>

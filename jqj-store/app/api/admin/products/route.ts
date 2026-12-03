@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import {
   readCatalogWrite,
   slugifyProductTitle,
-  tagsForLegacyInStock,
   tagsForStatus,
   type CatalogStatus,
 } from "@/lib/admin/catalog";
@@ -301,14 +300,7 @@ export async function PUT(req: Request) {
       patch.tags = tagsForStatus(currentTags, requestedStatus);
       patch.in_stock = requestedStatus !== "out_of_stock";
     } else if (hasOwn(updates, "in_stock")) {
-      const inStock = updates.in_stock !== false;
-      const currentTags = Array.isArray(updates.tags)
-        ? updates.tags.filter((tag): tag is string => typeof tag === "string")
-        : Array.isArray(snapshot.tags)
-          ? snapshot.tags
-          : [];
-      patch.tags = tagsForLegacyInStock(currentTags, inStock);
-      patch.in_stock = inStock;
+      patch.legacy_in_stock = updates.in_stock !== false;
     }
 
     const { error: saveError } = await supabase.rpc("save_catalog_product", {

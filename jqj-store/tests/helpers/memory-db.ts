@@ -521,6 +521,13 @@ export class MemoryDb {
             product[key] = patch[key];
           }
         }
+        if (Object.prototype.hasOwnProperty.call(patch, "legacy_in_stock")) {
+          const tags = (Array.isArray(product.tags) ? product.tags : []).filter(
+            (tag) => String(tag).trim().toLowerCase() !== "unavailable",
+          );
+          if (patch.legacy_in_stock === false) tags.push("unavailable");
+          product.tags = tags;
+        }
         if (variants) {
           const existing = (this.rows.product_variants ?? []).filter(
             (row) => row.product_id === id,
@@ -639,6 +646,10 @@ export class MemoryDb {
         product.stock_count = nextStock;
         if (unavailable) {
           product.in_stock = false;
+        } else if (
+          Object.prototype.hasOwnProperty.call(patch, "legacy_in_stock")
+        ) {
+          product.in_stock = patch.legacy_in_stock !== false && nextStock > 0;
         } else if (Object.prototype.hasOwnProperty.call(patch, "in_stock")) {
           product.in_stock = patch.in_stock !== false && nextStock > 0;
         } else if (stockTouched) {

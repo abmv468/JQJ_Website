@@ -198,6 +198,16 @@ export default function AdminPage() {
   }, [toast]);
 
   useEffect(() => {
+    if (!moduleDirty.hero && !moduleDirty.products) return;
+    function onUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [moduleDirty.hero, moduleDirty.products]);
+
+  useEffect(() => {
     const supabase = createClient();
     supabase.auth
       .getUser()
