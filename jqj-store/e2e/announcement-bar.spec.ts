@@ -63,33 +63,26 @@ test("announcement bar is one still shipping sentence", async ({
   expect(reading.background).toBe("rgb(28, 28, 28)");
   expect(reading.animation).toBe("none");
 
-  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, 900);
+    root.style.scrollBehavior = previous;
+  });
+
   await expect
     .poll(async () =>
       page.evaluate(() => {
         const announcement = document.querySelector(".announcement-bar");
         const header = document.querySelector("header");
-        return {
-          barTop: announcement?.getBoundingClientRect().top ?? 0,
-          headerTop: header?.getBoundingClientRect().top ?? 99,
-          scrollY: window.scrollY,
-        };
+        const scrollY = window.scrollY;
+        const barTop = announcement?.getBoundingClientRect().top ?? 0;
+        const headerTop = header?.getBoundingClientRect().top ?? 99;
+        return scrollY > 100 && barTop < 0 && headerTop <= 1;
       }),
     )
-    .toMatchObject({ headerTop: expect.any(Number) });
-
-  const scrolled = await page.evaluate(() => {
-    const announcement = document.querySelector(".announcement-bar");
-    const header = document.querySelector("header");
-    return {
-      barTop: announcement?.getBoundingClientRect().top ?? 0,
-      headerTop: header?.getBoundingClientRect().top ?? 99,
-      scrollY: window.scrollY,
-    };
-  });
-  expect(scrolled.scrollY).toBeGreaterThan(100);
-  expect(scrolled.barTop).toBeLessThan(0);
-  expect(scrolled.headerTop).toBeLessThanOrEqual(1);
+    .toBe(true);
 });
 
 test("announcement bar persists on an inner storefront page", async ({

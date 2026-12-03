@@ -63,6 +63,7 @@ describe("store nav drawer", () => {
     expect(html).toContain('aria-label="Menu"');
     expect(html).toContain("bg-[#1c1c1c]");
     expect(html).toContain('aria-label="Close menu"');
+    expect(html).toContain('tabindex="-1"');
     expect(html).not.toContain("Navigation");
     expect(html).not.toContain("Explore new releases and collector favorites.");
     expect(html).not.toContain("uppercase");

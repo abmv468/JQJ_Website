@@ -80,3 +80,25 @@ test("mobile drawer opens, shows a submenu, and closes", async ({
     .click({ position: { x: 380, y: 160 } });
   await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
 });
+
+test("keyboard focus stays inside the open drawer", async ({
+  page,
+  baseURL,
+}) => {
+  await openHome(page, baseURL);
+  await page.getByRole("button", { name: "Open menu" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Menu" });
+  const close = dialog.getByRole("button", { name: "Close menu" });
+  await expect(close).toBeFocused();
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("link", { name: "Login" })).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("link", { name: "New" })).toBeFocused();
+  await expect(page.locator(".store-nav-overlay")).not.toBeFocused();
+});

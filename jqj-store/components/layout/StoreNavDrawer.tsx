@@ -76,6 +76,7 @@ export default function StoreNavDrawer({
 }: StoreNavDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const active = section ? menus[section] : null;
 
   useEffect(() => {
@@ -87,17 +88,66 @@ export default function StoreNavDrawer({
     return () => window.cancelAnimationFrame(frame);
   }, [open, section]);
 
+  useEffect(() => {
+    if (!open) return;
+
+    function focusable(panel: HTMLElement): HTMLElement[] {
+      return [
+        ...panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), select:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"])',
+        ),
+      ].filter((node) => {
+        if (node.tabIndex < 0) return false;
+        const style = window.getComputedStyle(node);
+        return style.display !== "none" && style.visibility !== "hidden";
+      });
+    }
+
+    function trapTab(event: KeyboardEvent) {
+      if (event.key !== "Tab") return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      const items = focusable(panel);
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const activeElement = document.activeElement;
+      const inside =
+        activeElement instanceof Node && panel.contains(activeElement);
+
+      if (event.shiftKey) {
+        if (!inside || activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        }
+        return;
+      }
+      if (!inside || activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", trapTab);
+    return () => document.removeEventListener("keydown", trapTab);
+  }, [open]);
+
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-[120] lg:hidden">
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Close menu"
         className="store-nav-overlay absolute inset-0 bg-black/55"
         onClick={onClose}
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Menu"
