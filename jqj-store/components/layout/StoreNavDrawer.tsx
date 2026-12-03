@@ -82,6 +82,8 @@ export default function StoreNavDrawer({
   useEffect(() => {
     if (!open) return;
     const frame = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel || panel.getClientRects().length === 0) return;
       if (section) backRef.current?.focus();
       else closeRef.current?.focus();
     });
@@ -98,20 +100,16 @@ export default function StoreNavDrawer({
         ),
       ].filter((node) => {
         if (node.tabIndex < 0) return false;
-        const style = window.getComputedStyle(node);
-        return style.display !== "none" && style.visibility !== "hidden";
+        return node.getClientRects().length > 0;
       });
     }
 
     function trapTab(event: KeyboardEvent) {
       if (event.key !== "Tab") return;
       const panel = panelRef.current;
-      if (!panel) return;
+      if (!panel || panel.getClientRects().length === 0) return;
       const items = focusable(panel);
-      if (items.length === 0) {
-        event.preventDefault();
-        return;
-      }
+      if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
       const activeElement = document.activeElement;

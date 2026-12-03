@@ -102,3 +102,26 @@ test("keyboard focus stays inside the open drawer", async ({
   await expect(dialog.getByRole("link", { name: "New" })).toBeFocused();
   await expect(page.locator(".store-nav-overlay")).not.toBeFocused();
 });
+
+test("widening to desktop closes the drawer and releases Tab", async ({
+  page,
+  baseURL,
+}) => {
+  await openHome(page, baseURL);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => document.body.style.overflow))
+    .not.toBe("hidden");
+
+  await page.keyboard.press("Tab");
+  const trapped = await page.evaluate(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    return Boolean(dialog?.contains(document.activeElement));
+  });
+  expect(trapped).toBe(false);
+  await expect(page.getByRole("link", { name: "New" })).toBeVisible();
+});

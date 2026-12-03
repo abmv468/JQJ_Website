@@ -335,6 +335,19 @@ export default function Header() {
 
   useEffect(() => {
     if (!mobileOpen) return;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    function closeOnDesktop() {
+      if (!desktop.matches) return;
+      setMobileOpen(false);
+      setDrawerSection(null);
+    }
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
 
     function handleEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
